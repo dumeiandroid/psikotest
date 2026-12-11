@@ -762,6 +762,11 @@ const R2 = CONFIG.storage.r2Endpoint, CDN = CONFIG.storage.cdnBase;
 let cu=null,cfg=null,qs=[],qi=0,ua=[],sc=0,tl=0,ti=null;
 let _updateExistingId=null; // id_x yang harus di-UPDATE saat biodata token masih kosong
 let tStarted=false,fEnd=false,swEl=0,vCnt=0,rSel=[],uNum=[],skip=[],ans=[];
+let _deadline=null;  // batas waktu subtes ber-timer (epoch ms) — sisa waktu dihitung dari jam, bukan hitungan mundur
+let _endBusy=false;  // kunci agar endTest/wEnd tidak jalan dobel (klik ganda / timer + jawaban terakhir)
+let _tapLock=0;      // kunci anti double-tap setelah soal dirender
+function tapOk(){return Date.now()>=_tapLock}
+function kunciTap(){_tapLock=Date.now()+350}
 let AC=[],WTL=[],UT=[],pList=[],sPaket=null,vMap={};
 let wBL=[],wBI=0,wQs=[],wQi=0,wUA=[],wSkip=[],wAns=[];
 
@@ -782,9 +787,46 @@ const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>
 const td=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const dbg=m=>console.log('[DBG]',m);
 const rs=n=>{let r='';for(let i=0;i<n;i++)r+=CHARS[Math.floor(Math.random()*CHARS.length)];return r};
-const aF=async(u,o={})=>(await fetch(u,o)).json();
+// ── JARINGAN: fetch dengan TIMEOUT + cek status HTTP + RETRY otomatis (khusus GET/PUT) ──
+// Error yang berasal dari jaringan/server ditandai e.net=true, supaya pemanggil bisa
+// membedakan "koneksi bermasalah" (JANGAN hapus sesi) dari "data memang tidak ada".
+const errNet=m=>Object.assign(new Error(m||'Koneksi ke server bermasalah.'),{net:true});
+const isNet=e=>!!(e&&e.net);
+async function aF(u,o={},opt={}){
+  const timeout=opt.timeout||20000;
+  const m=String(o.method||'GET').toUpperCase();
+  // POST TIDAK di-retry otomatis: kalau respons hilang di jalan, retry bisa membuat baris ganda.
+  const retry=opt.retry!=null?opt.retry:((m==='GET'||m==='PUT')?2:0);
+  for(let i=0;;i++){
+    const ac=new AbortController();const t=setTimeout(()=>ac.abort(),timeout);
+    try{
+      const r=await fetch(u,{...o,signal:ac.signal});
+      if(!r.ok){const e=new Error('Server error '+r.status);e.net=r.status>=500||r.status===429;throw e}
+      try{return await r.json()}catch(je){throw errNet('Respons server tidak valid.')}
+    }catch(e){
+      if(e&&(e.name==='AbortError'||e.name==='TypeError'))e=errNet(e.name==='AbortError'?'Server tidak merespons (timeout).':'Tidak ada koneksi internet.');
+      if(!isNet(e)||i>=retry)throw e;
+      await new Promise(rs=>setTimeout(rs,1200*(i+1)));
+    }finally{clearTimeout(t)}
+  }
+}
+// GET file soal/config statis (dengan cache-buster seperti sebelumnya)
+const aJ=u=>aF(u+(String(u).includes('?')?'&':'?')+'v='+Date.now());
 const aG=id=>aF(`${API_R}?table=${TBL}&id_x=${id}`,{headers:{'X-Custom-Auth':AUTH}});
-const aP=(id,b)=>fetch(`${API_W}?table=${TBL}&id_x=${id}`,{method:'PUT',headers:{'Content-Type':'application/json','X-Custom-Auth':AUTH},body:JSON.stringify(b)});
+// PUT yang BENAR-BENAR memastikan tersimpan: lempar error kalau HTTP gagal ATAU success:false.
+// (Dulu aP hanya mengembalikan fetch tanpa cek apa pun → error server dianggap sukses.)
+async function aP(id,b){
+  const d=await aF(`${API_W}?table=${TBL}&id_x=${id}`,{method:'PUT',headers:{'Content-Type':'application/json','X-Custom-Auth':AUTH},body:JSON.stringify(b)});
+  if(!d||!d.success)throw errNet((d&&(d.message||d.error))||'Server menolak penyimpanan.');
+  return d;
+}
+// GET baris peserta yang WAJIB berhasil (dipakai sebelum read-modify-write). Tanpa cek ini,
+// respons success:false/data kosong membuat x_05/x_06 ditulis ulang hanya berisi subtes terakhir.
+async function aGd(id){
+  const d=await aG(id);
+  if(!d||!d.success||!d.data)throw errNet('Gagal membaca data peserta dari server.');
+  return d;
+}
 const gBio=f=>{try{const o=JSON.parse(cu.x_02||'{}');return o[f.replace(/^bio/,'').toLowerCase()]||''}catch{return''}};
 
 function bukaPopupToken(){
@@ -883,20 +925,36 @@ async function failoverIsiDariBackupLokal(token){
     const raw=localStorage.getItem(_cuBakKey(token));
     if(!raw)return false; // tidak ada backup progres untuk token ini
     const bak=JSON.parse(raw);
+    // PERBAIKAN: sinkron HANYA kalau backup lokal memang LEBIH MAJU dari server
+    // (subtes tercatat di log_selesai lebih banyak), atau baris server masih kosong.
+    // Kalau server sama/lebih maju, server yang dipercaya — supaya reset atau ubahan
+    // admin (status, logout, hapus jawaban subtes) tidak ditimpa backup lama.
+    const nLog=v=>{try{return Object.keys((JSON.parse(v||'{}')||{}).log_selesai||{}).length}catch{return 0}};
+    const curKosong=!cu.x_02||cu.x_02==='{}';
+    if(!curKosong&&nLog(bak.x_02)<=nLog(cu.x_02))return false;
+    // Field milik ADMIN / penanda sesaat — tidak pernah dipulihkan dari backup
+    const SKIP_FIELD=['id_x','x_01','x_04','x_12','x_20'];
+    const SKIP_KEY_BIO=['status','logout'];
     const upd={};
     Object.keys(bak).forEach(k=>{
+      if(SKIP_FIELD.includes(k))return;
       const bakVal=bak[k], curVal=cu[k];
       let bakObj=null, curObj=null;
       try{bakObj=JSON.parse(bakVal)}catch{}
       try{curObj=JSON.parse(curVal)}catch{}
       if(bakObj && typeof bakObj==='object' && !Array.isArray(bakObj)){
-        // Field JSON object → union, backup menang kalau ada key yang sama
-        // (backup selalu dari aktivitas TERAKHIR peserta, di server manapun itu).
-        const merged=Object.assign({}, (curObj&&typeof curObj==='object')?curObj:{}, bakObj);
+        // Field JSON object → ISI YANG KOSONG SAJA (server tetap menang untuk key yang sudah ada)
+        const base=(curObj&&typeof curObj==='object'&&!Array.isArray(curObj))?curObj:{};
+        const merged={...base};
+        Object.keys(bakObj).forEach(kk=>{
+          if(k==='x_02'&&SKIP_KEY_BIO.includes(kk))return;
+          if(kk==='log_selesai'&&bakObj[kk]&&typeof bakObj[kk]==='object'){merged[kk]={...bakObj[kk],...(base[kk]||{})};return}
+          if(merged[kk]==null||merged[kk]==='')merged[kk]=bakObj[kk];
+        });
         const mergedStr=JSON.stringify(merged);
         if(mergedStr!==(curVal||''))upd[k]=mergedStr;
-      }else if(bakVal!=null && bakVal!=='' && bakVal!==curVal){
-        // Field biasa (bukan JSON object) → pakai nilai backup kalau beda & tidak kosong
+      }else if((curVal==null||curVal==='')&&bakVal!=null&&bakVal!==''){
+        // Field biasa → hanya diisi kalau di server masih kosong
         upd[k]=bakVal;
       }
     });
@@ -921,10 +979,11 @@ async function loadPaket(){
   if(!AUTO_PAKET){sPaket=null;return} // belum ada paket (mode 0 sebelum token masuk)
   try{
     const d=await aF(`${API_R_PAKET}?table=${TBL_P}`,{headers:{'X-Custom-Auth':AUTH}});
-    pList=(d.success&&d.data)||[];
+    if(!d.success)throw errNet('Gagal memuat daftar paket.');
+    pList=d.data||[];
     sPaket=pList.find(p=>(p.x_01||'').trim()===AUTO_PAKET)||null;
     if(!sPaket)console.warn('[loadPaket] Paket tidak ditemukan:',AUTO_PAKET);
-  }catch(e){console.error('[loadPaket]',e)}
+  }catch(e){console.error('[loadPaket]',e);if(isNet(e))throw e}
 }
 
 function showPaketNotFoundScreen(){
@@ -950,6 +1009,49 @@ function showPaketNotFoundScreen(){
   }
 }
 function renderPaket(){}
+
+// ═══ LAYAR GAGAL KONEKSI (dengan tombol Coba Lagi) ═══
+// Menggantikan alert()/layar kosong/hapus-sesi di semua titik rawan jaringan.
+// TIDAK menghapus apa pun di localStorage — progres peserta tetap aman.
+function tampilGagalKoneksi(pesan,onRetry,opt){
+  opt=opt||{};
+  hl();
+  let el=$('screenGagalKoneksi');
+  if(!el){el=document.createElement('div');el.id='screenGagalKoneksi';el.className='screen';document.body.appendChild(el);}
+  el.innerHTML=`
+    <div class="card" style="text-align:center;margin-top:40px">
+      <div style="font-size:3em;margin-bottom:12px">📶</div>
+      <div style="font-size:1.2em;font-weight:700;color:var(--danger);margin-bottom:10px">Koneksi Bermasalah</div>
+      <p id="gkPesan" style="color:var(--muted);font-size:.9em;line-height:1.7;margin-bottom:18px"></p>
+      <button id="gkRetry" class="btn btn-primary">🔄 Coba Lagi</button>
+      <button id="gkGanti" type="button" style="display:none;margin:14px auto 0;background:none;border:none;color:var(--muted);font-size:.85em;text-decoration:underline;cursor:pointer;font-family:inherit">Masuk dengan token lain</button>
+    </div>`;
+  $('gkPesan').textContent=pesan||'Tidak dapat terhubung ke server. Periksa koneksi internet Anda, lalu coba lagi.';
+  const b=$('gkRetry');
+  b.onclick=async()=>{
+    if(b.disabled)return;b.disabled=true;b.textContent='⏳ Mencoba...';
+    try{await (onRetry?onRetry():location.reload())}
+    catch(e){console.warn('[gagalKoneksi] retry gagal:',e)}
+    finally{if(document.body.contains(b)){b.disabled=false;b.textContent='🔄 Coba Lagi'}}
+  };
+  const g=$('gkGanti');
+  if(opt.gantiToken){
+    g.style.display='block';
+    g.onclick=()=>{if(!confirm('Keluar dari sesi ini dan masuk dengan token lain? Progres yang belum terkirim di perangkat ini akan dihapus.'))return;localStorage.clear();location.reload();};
+  }
+  ss('screenGagalKoneksi');
+}
+
+// ═══ BANNER OFFLINE ═══ (hanya muncul saat browser mendeteksi koneksi terputus)
+(function(){
+  const bar=document.createElement('div');
+  bar.id='offlineBar';
+  bar.style.cssText='display:none;position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#b45309;color:#fff;text-align:center;font-size:.85em;font-weight:600;padding:8px 12px;line-height:1.5';
+  bar.textContent='⚠ Koneksi internet terputus. Jawaban Anda tetap tersimpan di perangkat ini.';
+  document.body.appendChild(bar);
+  const upd=()=>{bar.style.display=navigator.onLine?'none':'block'};
+  window.addEventListener('online',upd);window.addEventListener('offline',upd);upd();
+})();
 
 // ═══════════════════════════════════════════
 // PAKET DARI x_20 TOKEN
@@ -998,6 +1100,7 @@ async function terapkanPaketDariRow(row, tok){
   localStorage.setItem('_p', AUTO_PAKET);
   sl('Memeriksa status tes...');
   const kontrol = await cekKontrol();
+  if(kontrol.error) throw errNet('Gagal memeriksa status tes.');
   if(!kontrol.aktif){ showScreenTutup(kontrol); return { status:'tutup' }; }
   return { status:'ok' };
 }
@@ -1045,8 +1148,9 @@ async function loginDenganTokenMain() {
   btn.disabled = true; btn.innerHTML = '<span class="spinner-sm"></span> Memeriksa...';
   sl('Memeriksa token...');
   try {
-    const res = await aF(`${API_R}?table=${TBL}&x_01_eq=${tok}`, { headers: { 'X-Custom-Auth': AUTH } });
-    if (!res.success || !res.count) {
+    const res = await aF(`${API_R}?table=${TBL}&x_01_eq=${encodeURIComponent(tok)}`, { headers: { 'X-Custom-Auth': AUTH } });
+    if (!res.success) throw errNet('Server sedang bermasalah.');
+    if (!res.count) {
       hl(); btn.disabled = false; btn.innerHTML = 'Masuk →';
       errBox.textContent = '❌ Token tidak ditemukan. Periksa kembali token Anda.';
       errBox.style.display = 'block'; return;
@@ -1120,7 +1224,7 @@ async function loginDenganTokenMain() {
     }
   } catch (e) {
     hl(); btn.disabled = false; btn.innerHTML = 'Masuk →';
-    errBox.textContent = '⚠ Terjadi kesalahan. Coba lagi.';
+    errBox.textContent = isNet(e) ? '⚠ Koneksi bermasalah. Periksa internet Anda, lalu coba lagi.' : '⚠ Terjadi kesalahan: ' + e.message;
     errBox.style.display = 'block';
   }
 }
@@ -1139,7 +1243,7 @@ function syncRadioStyle(){
 
 // ── SELFIE VERIFIKASI ──
 let _pendingBio=null,_pendingPid=null,_pendingPnm=null;
-let _selfieStream=null,_selfieBlob=null;
+let _selfieStream=null,_selfieBlob=null,_selfieUploadedUrl=null;
 
 function bukaKameraSelfie(){
   // Reset state selfie
@@ -1187,7 +1291,7 @@ function ambilSelfie(){
   ctx.translate(vw,0);ctx.scale(-1,1);
   ctx.drawImage(vid,0,0,vw,vh);
   cvs.toBlob(blob=>{
-    _selfieBlob=blob;
+    _selfieBlob=blob;_selfieUploadedUrl=null;
     const url=URL.createObjectURL(blob);
     $('selfiePreviewImg').src=url;
     $('selfieVideoWrap').style.display='none';
@@ -1219,14 +1323,17 @@ async function kirimSelfie(skip){
   const stTxt=$('selfieLoadingText');
   try{
     let fotoUrl='dilewati';
-    if(!skip){
+    if(!skip&&_selfieUploadedUrl){
+      // Foto sudah ter-upload pada percobaan sebelumnya (yang gagal di tahap simpan) → jangan upload ulang
+      fotoUrl=_selfieUploadedUrl;
+    }else if(!skip){
       // 1. Upload selfie ke R2
       stTxt.textContent='Mengunggah foto selfie...';
       const fn=`psikotes/selfie_${Date.now()}.jpg`;
       const fd=new FormData();fd.append('file',_selfieBlob);fd.append('customName',fn);
-      const r2=await fetch(R2,{method:'POST',headers:{'X-Custom-Auth':AUTH},body:fd}).then(r=>r.json());
+      const r2=await aF(R2,{method:'POST',headers:{'X-Custom-Auth':AUTH},body:fd},{timeout:60000});
       if(!r2.success)throw new Error('Gagal upload foto: '+(r2.error||''));
-      fotoUrl=r2.url||r2.filename||fn;
+      fotoUrl=r2.url||r2.filename||fn;_selfieUploadedUrl=fotoUrl;
     }else{
       tutupKameraSelfie();
       _pendingBio.selfie_dilewati=true;
@@ -1241,7 +1348,7 @@ async function kirimSelfie(skip){
       stTxt.textContent='Menyimpan data...';
       const bio=JSON.stringify(_pendingBio);
       const tok=localStorage.getItem('token');
-      const resU=await aP(_updateExistingId,{x_02:bio}).then(r=>r.json());
+      const resU=await aP(_updateExistingId,{x_02:bio});
       if(!resU.success)throw new Error(resU.message||'Gagal menyimpan data.');
 
       tutupKameraSelfie();
@@ -1250,7 +1357,7 @@ async function kirimSelfie(skip){
       simpanCuBak();
       _updateExistingId=null;
       stTxt.textContent='Memuat tes...';
-      await loadAC();
+      try{await loadAC()}catch(e){console.error('[kirimSelfie] loadAC',e);tampilGagalKoneksi('Data Anda sudah tersimpan, tetapi susunan tes gagal dimuat. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>location.reload());return}
       let status='nonaktif';try{status=JSON.parse(bio||'{}').status||'nonaktif'}catch{}
       if(IS_AUTO_AKTIF||status==='aktif'){hl();startGlobalPolling();await goNext2();}
       else{
@@ -1300,7 +1407,7 @@ async function kirimSelfie(skip){
     }
 
     stTxt.textContent='Memuat tes...';
-    await loadAC();
+    try{await loadAC()}catch(e){console.error('[kirimSelfie] loadAC',e);tampilGagalKoneksi('Data Anda sudah tersimpan, tetapi susunan tes gagal dimuat. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>location.reload());return}
     if(IS_AUTO_AKTIF){hl();startGlobalPolling();await goNext2();}
     else{
       hl();ss('screenTunggu');showZoomTunggu();startGlobalPolling();
@@ -1446,7 +1553,7 @@ async function handleDaftar(){
         // biodata baru diisi sekarang. Tidak perlu logout-paksa — token sudah dipegang
         // peserta, jadi langsung lanjut ke selfie.
         const bio=JSON.stringify(_pendingBio);
-        const resU=await aP(_updateExistingId,{x_02:bio}).then(r=>r.json());
+        const resU=await aP(_updateExistingId,{x_02:bio});
         if(!resU.success)throw new Error(resU.message||'Gagal menyimpan data.');
         localStorage.setItem('db_id',_updateExistingId);
         cu={id_x:_updateExistingId,x_01:localStorage.getItem('token'),x_02:bio};
@@ -1493,7 +1600,8 @@ async function loadAC(){
   if(!p){AC=ALL_CONFIG;WTL=[];UT=expand(ALL_CONFIG);return}
   try{
     const d=await aF(`${API_R_PAKET}?table=${TBL_P}&x_01_eq=${encodeURIComponent(p)}`,{headers:{'X-Custom-Auth':AUTH}});
-    if(!d.success||!d.count){AC=ALL_CONFIG;WTL=[];UT=expand(ALL_CONFIG);return}
+    if(!d.success)throw errNet('Gagal memuat susunan tes paket.');
+    if(!d.count)throw new Error('Paket "'+p+'" tidak ditemukan di daftar alat tes.');
     const items=(d.data[0].x_02||'').split('|').map(s=>s.trim()).filter(Boolean);
     AC=[];WTL=[];UT=[];
     for(let item of items){
@@ -1504,8 +1612,12 @@ async function loadAC(){
       else{const k=item.replace(/\.txt$/i,''),c=ALL_CONFIG.find(c=>(c.dataUrl||'').split('/').pop().replace(/\.txt$/i,'')==k);
         if(c){AC.push(c);if(c.type==='ranking'&&c.totalKolom){for(let ki=1;ki<=c.totalKolom;ki++)UT.push({type:'config',ref:{...c,id:c.id+'_k'+ki,_baseId:c.id,kolom:ki,_taskId:c.id+'_k'+ki}})}else UT.push({type:'config',ref:c})}}
     }
-    await Promise.all(WTL.map(async w=>{try{w.data=await(await fetch(w.dataUrl+'?v='+Date.now())).json()}catch(e){console.warn('[who]',w.fileKey,e)}}));
-  }catch(e){console.error('[loadAC]',e);AC=ALL_CONFIG;WTL=[];UT=expand(ALL_CONFIG)}
+    await Promise.all(WTL.map(async w=>{try{w.data=await aJ(w.dataUrl)}catch(e){console.warn('[who]',w.fileKey,e)}}));
+  }catch(e){
+    // Dulu: fallback ke ALL_CONFIG → peserta tiba-tiba mengerjakan 29 subtes (mulai apm0).
+    // Sekarang error dilempar ke pemanggil, yang menampilkan pesan / tombol Coba Lagi.
+    console.error('[loadAC]',e);throw e;
+  }
 }
 
 async function goNext2(){
@@ -1536,7 +1648,7 @@ async function goNext2(){
       if(base&&cfg){
         // Muat meta jika belum ada
         if(cfg.dataUrl&&!cfg.title){
-          try{sl('Memuat...');const raw=await(await fetch(cfg.dataUrl+'?v='+Date.now())).json();
+          try{sl('Memuat...');const raw=await aJ(cfg.dataUrl);
             if(raw&&!Array.isArray(raw)&&raw.meta&&raw.soal){for(const k of Object.keys(raw.meta)){if(cfg[k]==null||cfg[k]==='')cfg[k]=raw.meta[k]}cfg._cs=raw.soal}}catch(e){console.warn('[restore]',e)}
         }
         await startTest();return;
@@ -1589,7 +1701,7 @@ function doneAll(){
   if(_doneId){
     (async()=>{
       try{
-        const cur3=await aG(_doneId);
+        const cur3=await aGd(_doneId);
         let bioObj={};try{bioObj=JSON.parse(cur3.data.x_02||'{}')}catch{}
         bioObj.nama_file=namaFile();
         bioObj.selesai_semua=tsNow();
@@ -1656,7 +1768,10 @@ async function cekSebelumInstruksi(){
   // 1) Periksa apakah tes global masih aktif
   sl('Memeriksa status tes...');
   const kontrol=await cekKontrol();
-  if(!kontrol.aktif){
+  // Gagal cek karena jaringan ≠ tes ditutup. Di tengah sesi, lanjutkan saja
+  // (dulu: peserta tiba-tiba melihat layar "Tes Belum Dibuka").
+  if(kontrol.error){console.warn('[cekSebelumInstruksi] status tes tidak bisa dicek (jaringan), lanjut.')}
+  else if(!kontrol.aktif){
     hl();showScreenTutup(kontrol);
     return false;
   }
@@ -1688,7 +1803,7 @@ async function openById(tid){
   else{base=AC.find(c=>c.id===tid);cfg={...base,_taskId:tid}}
   if(!base){console.error('[openById]',tid);hl();return}
   if(cfg.dataUrl&&!cfg.title){
-    try{sl('Memuat...');const raw=await(await fetch(cfg.dataUrl+'?v='+Date.now())).json();
+    try{sl('Memuat...');const raw=await aJ(cfg.dataUrl);
       if(raw&&!Array.isArray(raw)&&raw.meta&&raw.soal){for(const k of Object.keys(raw.meta)){if(cfg[k]==null||cfg[k]==='')cfg[k]=raw.meta[k]}cfg._cs=raw.soal}}catch(e){console.warn(e)}
   }
   if(cfg.showInstructionsOnce&&cfg.kolom>1){rSel=Array(12).fill(null);uNum=[];sl('Memuat soal...');setTimeout(()=>startTest(),100);return}
@@ -1711,19 +1826,24 @@ async function startTest(){
     await loadQ();
     const sv=localStorage.getItem('_st_'+cfg._taskId);
     if(sv){const s=JSON.parse(sv),rr=s.rowSelections||Array(12).fill(null);
-      if(rr.filter(n=>n!==null).length<12){qi=s.qIndex||0;ua=s.userAnswers||[];sc=s.correctScore||0;tl=s.timeLeft||cfg.timer;rSel=rr;uNum=s.usedNumbers||[];skip=s.skippedIndices||[];ans=s.answeredIndices||[]}
+      if(rr.filter(n=>n!==null).length<12){qi=s.qIndex||0;ua=s.userAnswers||[];sc=s.correctScore||0;tl=(s.timeLeft!=null?s.timeLeft:cfg.timer);_deadline=s.deadline||null;rSel=rr;uNum=s.usedNumbers||[];skip=s.skippedIndices||[];ans=s.answeredIndices||[]}
       else{localStorage.removeItem('_st_'+cfg._taskId);resetSt()}}
     else resetSt();
     $('testTitle').innerText=shortTitle(cfg.title);ss('screenTest');$('timerDisplay').classList.add('hidden');tStarted=false;tampilTopBarId();
+    // Semua soal sudah terjawab tapi pengiriman sebelumnya gagal (mis. jaringan putus lalu
+    // refresh) → langsung kirim ulang. Dulu soal terakhir tampil lagi dan jawaban tercatat dobel.
+    const _semuaTerjawab=cfg.type!=='ranking'&&qs.length>0&&(cfg.type==='ab_choice'?ua.length>=qs.length:(ans.length>=qs.length&&!skip.length));
+    if(_semuaTerjawab){endTest(false);return}
     if(cfg.timer>0){updTimer();startTimer()}else startSW();
+    if(_endBusy)return; // waktu sudah habis saat resume → endTest sedang menyimpan
     vCnt=0;fEnd=false;renderQ();
-  }catch(e){alert('Gagal: '+e.message);ss('screenDash')}finally{hl()}
+  }catch(e){console.error('[startTest]',e);tampilGagalKoneksi('Soal gagal dimuat ('+e.message+'). Periksa koneksi internet, lalu tekan Coba Lagi.',()=>startTest())}finally{if(!_endBusy)hl()}
 }
-function resetSt(){qi=0;ua=[];sc=0;tl=cfg.timer||0;rSel=Array(12).fill(null);uNum=[];skip=[];ans=[]}
+function resetSt(){qi=0;ua=[];sc=0;tl=cfg.timer||0;_deadline=null;rSel=Array(12).fill(null);uNum=[];skip=[];ans=[]}
 async function loadQ(){
   let data;
   if(cfg._cs){data=cfg._cs;delete cfg._cs}
-  else{const raw=await(await fetch(cfg.dataUrl+'?v='+Date.now())).json();
+  else{const raw=await aJ(cfg.dataUrl);
     if(raw&&!Array.isArray(raw)&&raw.meta&&raw.soal){for(const k of Object.keys(raw.meta)){if(cfg[k]==null||cfg[k]==='')cfg[k]=raw.meta[k]}data=raw.soal}else data=raw}
   if(cfg.type==='ranking'){const hg=data.some(d=>d.gender);let fd=data;
     if(hg){const g=gBio('bioGender')||'L';fd=data.filter(d=>d.gender===g)}
@@ -1732,11 +1852,19 @@ async function loadQ(){
 }
 
 function startTimer(){
-  if(tStarted)return;tStarted=true;if(!tl)tl=cfg.timer;
-  ti=setInterval(()=>{tl--;updTimer();saveSt();if(tl<=0){clearInterval(ti);endTest(true)}},1000);
+  // PERBAIKAN: dulu "if(!tl)tl=cfg.timer" → sisa waktu 0 (waktu habis tapi simpan gagal,
+  // lalu refresh) dianggap kosong dan timer di-reset PENUH.
+  if(tStarted)return;tStarted=true;if(tl==null||isNaN(tl))tl=cfg.timer;
   // Hanya kirim ke DB saat pertama kali mulai (bukan resume setelah refresh).
   // Saat resume, x_04 di DB sudah ada dari START asli — admin tetap hitung mundur dari sana.
-  const isResume = tl < cfg.timer;
+  const isResume = !!_deadline || tl < cfg.timer;
+  // Sisa waktu dihitung dari DEADLINE (jam), bukan tl-- per detik: tetap akurat walau
+  // tab di-background, HP terkunci, offline, atau halaman di-refresh.
+  if(!_deadline)_deadline=Date.now()+tl*1000;
+  const sisa=()=>Math.max(0,Math.ceil((_deadline-Date.now())/1000));
+  tl=sisa();updTimer();saveSt();
+  if(tl<=0){endTest(true);return}
+  ti=setInterval(()=>{tl=sisa();updTimer();saveSt();if(tl<=0){clearInterval(ti);endTest(true)}},1000);
   if(!isResume){
     syncT('START:'+cfg.title+':'+new Date().toISOString()+':'+cfg.timer);
   }
@@ -1754,13 +1882,13 @@ function updTimer(){
   if(el){el.innerText=m+':'+s;el.classList.add('hidden');}
   console.log('[TIMER]',(cfg&&cfg._taskId)||'',m+':'+s);
 }
-function saveSt(){localStorage.setItem('_st_'+cfg._taskId,JSON.stringify({qIndex:qi,userAnswers:ua,correctScore:sc,timeLeft:tl,rowSelections:rSel,usedNumbers:uNum,skippedIndices:skip,answeredIndices:ans}))}
+function saveSt(){localStorage.setItem('_st_'+cfg._taskId,JSON.stringify({qIndex:qi,userAnswers:ua,correctScore:sc,timeLeft:tl,rowSelections:rSel,usedNumbers:uNum,skippedIndices:skip,answeredIndices:ans,deadline:_deadline}))}
 
 const SB='<span style="background:#fef3c7;color:#92400e;font-size:.75em;padding:2px 8px;border-radius:99px;font-weight:600">⟳ Dilewati</span>';
 const skB=()=>skip.includes(qi)?' '+SB:'';
 
 function renderQ(){
-  updProg();if(cfg.type==='ranking'){renderRank();return}dbg('renderQ');
+  kunciTap();updProg();if(cfg.type==='ranking'){renderRank();return}dbg('renderQ');
   if(qi<0||qi>=qs.length){if(skip.length>0){qi=skip.shift();saveSt()}else{endTest(false);return}}
   const q=qs[qi];
   ({image_single:rImgS,image_multi:rImgM,text_choice:rTxtC,text_input:rTxtI,text_input_scored:rTIS,digit_check:rDC,ab_choice:rAB}[cfg.type]||(_=>{}))(q);
@@ -1777,20 +1905,20 @@ function rImgS(q){
   const p=q.question.split(' ');
   $('questionContent').innerHTML=`<div class="q-label">Soal ${p[0]}${skB()}</div><img class="q-image" src="${p[1]}" alt="soal" oncontextmenu="return false" ondragstart="return false"><div class="options-img" id="optArea"></div>`;
   $('actionBar').innerHTML=`<button class="btn btn-outline btn-sm" onclick="skipQ()">Lewati</button>`;
-  for(const k in q.options){if(!q.options[k])continue;const img=Object.assign(document.createElement('img'),{src:q.options[k],title:k});img.setAttribute('oncontextmenu','return false');img.setAttribute('ondragstart','return false');img.onclick=()=>{mAns(qi);ua.push(`${qi+1}${k}${k===q.answer?'v':'x'}`);if(k===q.answer)sc++;saveSt();goNx()};$('optArea').appendChild(img)}
+  for(const k in q.options){if(!q.options[k])continue;const img=Object.assign(document.createElement('img'),{src:q.options[k],title:k});img.setAttribute('oncontextmenu','return false');img.setAttribute('ondragstart','return false');img.onclick=()=>{if(!tapOk())return;mAns(qi);ua.push(`${qi+1}${k}${k===q.answer?'v':'x'}`);if(k===q.answer)sc++;saveSt();goNx()};$('optArea').appendChild(img)}
 }
 function rImgM(q){
   $('questionContent').innerHTML=`<div class="q-label">Pilih 2 gambar yang BERBEDA dari lainnya</div><div class="options-img" id="optArea" style="gap:14px"></div>`;
   $('actionBar').innerHTML=`<button class="btn btn-success btn-sm" id="btnJ" onclick="subIM()" disabled>Jawab</button><button class="btn btn-outline btn-sm" onclick="skipQ()">Lewati</button>`;
   q.options.forEach((src,i)=>{const w=document.createElement('div');w.className='opt-check-wrap';w.innerHTML=`<input type="checkbox" id="mc${i}" value="${src}"><label for="mc${i}"><img src="${src}" oncontextmenu="return false" ondragstart="return false"></label>`;w.querySelector('input').addEventListener('change',()=>{$('btnJ').disabled=document.querySelectorAll('#optArea input:checked').length!==2});$('optArea').appendChild(w)});
 }
-function subIM(){const q=qs[qi],sel=[...document.querySelectorAll('#optArea input:checked')].map(c=>c.value),ok=sel.length===2&&sel.every(v=>q.correctAnswers.includes(v));mAns(qi);const opsiHuruf=['a','b','c','d','e','f'];const huruf=sel.map(v=>{const idx=q.options.indexOf(v);return idx>=0?opsiHuruf[idx]:'?';}).sort().join('').toUpperCase();ua.push(`${qi+1}${huruf}${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
+function subIM(){if(!tapOk())return;const q=qs[qi],sel=[...document.querySelectorAll('#optArea input:checked')].map(c=>c.value),ok=sel.length===2&&sel.every(v=>q.correctAnswers.includes(v));mAns(qi);const opsiHuruf=['a','b','c','d','e','f'];const huruf=sel.map(v=>{const idx=q.options.indexOf(v);return idx>=0?opsiHuruf[idx]:'?';}).sort().join('').toUpperCase();ua.push(`${qi+1}${huruf}${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
 function rTxtC(q){
   let opts='';for(const k in q.options){if(!q.options[k])continue;opts+=`<button class="opt-text" onclick="subTC('${k}','${q.answer}')"><strong>${k}.</strong> ${q.options[k]}</button>`}
   $('questionContent').innerHTML=`<div class="q-label">Soal No. ${qi+1}${skB()}</div><div class="q-text">${q.question}</div><div class="options-text">${opts}</div>`;
   $('actionBar').innerHTML=`<button class="btn btn-outline btn-sm" onclick="skipQ()">Lewati</button>`;
 }
-function subTC(k,ans){mAns(qi);ua.push(`${qi+1}${k}${k===ans?'v':'x'}`);if(k===ans)sc++;saveSt();goNx()}
+function subTC(k,ans){if(!tapOk())return;mAns(qi);ua.push(`${qi+1}${k}${k===ans?'v':'x'}`);if(k===ans)sc++;saveSt();goNx()}
 function rTxtI(q){
   const iT=cfg.id==='tkd6';
   const isMobile=(('ontouchstart' in window)||navigator.maxTouchPoints>0)&&window.innerWidth<=768;
@@ -1828,7 +1956,7 @@ function tiTrySubmit(){
   if(w)w.style.display='none';
   if(val)subTI();
 }
-function subTI(){const q=qs[qi],a=$('userAnswer').value.trim().replace(/,/g,' ');let ok=false;for(const ca of(q.correctAnswers||[])){if(a.toLowerCase()===ca.answer.replace(/,/g,' ').trim().toLowerCase()){ok=true;break}}mAns(qi);ua.push(`${qi+1}${a}${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
+function subTI(){if(!tapOk())return;const q=qs[qi],a=$('userAnswer').value.trim().replace(/,/g,' ');let ok=false;for(const ca of(q.correctAnswers||[])){if(a.toLowerCase()===ca.answer.replace(/,/g,' ').trim().toLowerCase()){ok=true;break}}mAns(qi);ua.push(`${qi+1}${a}${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
 function np(v){const inp=$('userAnswer');if(!inp)return;if(v==='DEL'){inp.value=inp.value.slice(0,-1)}else if(v===' '){if(inp.value.trim()!==''&&!inp.value.includes(' '))inp.value+=v}else{const p=inp.value.split(' ');if(p.length===2&&p[1].length>=6)return;if(p.length===1&&p[0].length>=6)return;inp.value+=v}const btn=$('btnNx');if(btn){const p=inp.value.split(' ');btn.disabled=!(p.length>=2&&p[0].trim()!==''&&p.slice(1).join(' ').trim()!=='')}}
 function npc(){np(',')}
 function rTIS(q){
@@ -1838,7 +1966,7 @@ function rTIS(q){
   const inp=$('tisAnswer');if(inp)setTimeout(()=>inp.focus(),80);
   if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')subTIS()});
 }
-function subTIS(){const inp=$('tisAnswer');if(!inp||!inp.value.trim())return;const q=qs[qi],v=inp.value.trim().toLowerCase();let skor=0;for(const ca of(q.correctAnswers||[])){if(v===ca.answer.replace(/,/g,' ').trim().toLowerCase()){skor=ca.score;break}}mAns(qi);ua.push(`${qi+1}|${v}|${skor>0?'v':'x'}|${skor}`);sc+=skor;saveSt();goNx()}
+function subTIS(){if(!tapOk())return;const inp=$('tisAnswer');if(!inp||!inp.value.trim())return;const q=qs[qi],v=inp.value.trim().toLowerCase();let skor=0;for(const ca of(q.correctAnswers||[])){if(v===ca.answer.replace(/,/g,' ').trim().toLowerCase()){skor=ca.score;break}}mAns(qi);ua.push(`${qi+1}|${v}|${skor>0?'v':'x'}|${skor}`);sc+=skor;saveSt();goNx()}
 let dcCk=[];
 function rDC(q){
   const btns=['1','2','3','4','5','6','7','8','9','0'].map(d=>`<button class="dc-digit-btn" id="dcb-${d}" onclick="dcT('${d}')">${d}</button>`).join('');
@@ -1853,12 +1981,12 @@ function dcUI(){
   const p=$('dcPD');if(p)p.innerHTML=dcCk.length?dcCk.map(d=>`<span class="dc-preview-digit">${d}</span>`).join(''):'<span style="color:var(--muted);font-style:italic">—</span>';
   $('btnDC').disabled=!dcCk.length;
 }
-function subDC(){const q=qs[qi],a=dcCk.join(''),ok=a===(q.correctAnswers||[]).join('');mAns(qi);ua.push(`${qi+1}|${a}|${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
+function subDC(){if(!tapOk())return;const q=qs[qi],a=dcCk.join(''),ok=a===(q.correctAnswers||[]).join('');mAns(qi);ua.push(`${qi+1}|${a}|${ok?'v':'x'}`);if(ok)sc++;saveSt();goNx()}
 function rAB(q){
   $('questionContent').innerHTML=`<div class="q-label">Pasangan Soal No. ${qi+1}</div><div class="options-ab"><button class="opt-ab" onclick="subAB('A')"><strong>A.</strong> ${q.A||(q.options&&q.options.A)||'-'}</button><button class="opt-ab" onclick="subAB('B')"><strong>B.</strong> ${q.B||(q.options&&q.options.B)||'-'}</button></div>`;
   $('actionBar').innerHTML='';
 }
-function subAB(c){ua.push(c);saveSt();goNx()}
+function subAB(c){if(!tapOk())return;ua.push(c);saveSt();goNx()}
 function renderRank(){
   const rows=qs.map((q,r)=>`<tr><td class="rank-no-cell"><div id="rno-${r}"></div></td><td>${q.text}</td><td><div class="btn-container" id="brc-${r}">${[1,2,3,4,5,6,7,8,9,10,11,12].map(n=>`<button class="btn-rank" id="br-${r}-${n}" onclick="rSl(${r},${n})">${n}</button>`).join('')}</div></td></tr>`).join('');
   $('questionContent').innerHTML=`<div id="deskripsiBox">${cfg._pem||''}</div><div style="overflow-x:auto"><table class="ranking-table"><thead><tr><th class="rank-no-cell">No</th><th>Pernyataan</th><th>Pilihan Ranking</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -1900,7 +2028,7 @@ function updRankUI(){
 async function saveRank(ds){
   sl('Menyimpan...');const id=localStorage.getItem('db_id');
   try{let o={};try{o=JSON.parse(cu[cfg.saveField]||'{}')}catch{}o[cfg._taskId]=ds;const v=JSON.stringify(o);await aP(id,{[cfg.saveField]:v});cu[cfg.saveField]=v;localStorage.removeItem('_st_'+cfg._taskId);localStorage.removeItem('_activeTask');rSel=Array(12).fill(null);uNum=[];await goNext2()}
-  catch(e){alert('Gagal: '+e.message)}finally{hl()}
+  catch(e){console.error('[saveRank]',e);tampilGagalKoneksi('Jawaban Anda BELUM terkirim ke server ('+e.message+'). Jawaban tetap aman tersimpan di perangkat ini. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>saveRank(ds))}finally{hl()}
 }
 
 function goNx(){
@@ -1909,7 +2037,7 @@ function goNx(){
   saveSt();renderQ();
 }
 function skipQ(){
-  dbg('skipQ');if(!skip.includes(qi)&&!ans.includes(qi)){skip.push(qi);ua.push(`${qi+1}SKIPx`)}
+  if(!tapOk())return;dbg('skipQ');if(!skip.includes(qi)&&!ans.includes(qi)){skip.push(qi);ua.push(`${qi+1}SKIPx`)}
   let f=-1;for(let i=qi+1;i<qs.length;i++){if(!ans.includes(i)&&!skip.includes(i)){f=i;break}}
   if(f!==-1){qi=f}else if(skip.length>0){qi=skip.shift()}else{saveSt();endTest(false);return}
   saveSt();renderQ();
@@ -1926,7 +2054,7 @@ const namaFile=()=>{const p=window.location.pathname.split('/').pop()||'';return
 // Helper: update log_selesai di x_02 tanpa menimpa field lain
 async function catatSelesaiSubtes(id,taskId,ts,extraFields){
   try{
-    const cur2=await aG(id);
+    const cur2=await aGd(id);
     let bioObj={};try{bioObj=JSON.parse(cur2.data.x_02||'{}')}catch{}
     bioObj.nama_file=namaFile();
     if(!bioObj.log_selesai)bioObj.log_selesai={};
@@ -1968,9 +2096,10 @@ async function cekTriggerCheckpoint(id,_bioSelesai){
 }
 
 async function endTest(to){
+  if(_endBusy)return;_endBusy=true;
   clearInterval(ti);sl('Menyimpan hasil...');const id=localStorage.getItem('db_id');
   try{
-    const cur=await aG(id),upd={},sf=cfg.saveField;let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
+    const cur=await aGd(id),upd={},sf=cfg.saveField;let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
     if(cfg.type==='ab_choice')o[cfg.id]=ua.join(';')+';';
     else if(cfg.type==='ranking')o[cfg.id]=ua.join(';');
     else o[cfg.id]=sc;
@@ -1980,14 +2109,18 @@ async function endTest(to){
     await aP(id,upd);
     localStorage.removeItem('_st_'+cfg._taskId);
     localStorage.removeItem('_activeTask');
-    cu=cur.data;cu[sf]=upd[sf];if(cfg.logField)cu[cfg.logField]=upd[cfg.logField];
+    cu={...cur.data,...upd}; // termasuk x_04/x_12 yang baru dikosongkan (dulu tertinggal di cu & ikut ke backup)
     // Catat nama_file + waktu selesai subtes ini ke x_02 (tidak menimpa field biodata lain)
     const _bioSelesai=await catatSelesaiSubtes(id, cfg.id, tsNow());
     hl();
     // ── Checkpoint MINTA_TOKEN_SETELAH (lihat cekTriggerCheckpoint() untuk detail) ──
     if(await cekTriggerCheckpoint(id,_bioSelesai))return;
     afterT();
-  }catch(e){alert('Gagal: '+e.message);hl()}
+  }catch(e){
+    console.error('[endTest]',e);
+    // State soal (_st_*) TIDAK dihapus → refresh pun aman, akan otomatis dikirim ulang.
+    tampilGagalKoneksi('Jawaban Anda BELUM terkirim ke server ('+e.message+'). Jawaban tetap aman tersimpan di perangkat ini. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>endTest(to));
+  }finally{_endBusy=false}
 }
 function afterT(){
   try{
@@ -1998,8 +2131,9 @@ function afterT(){
 async function farC(token){
   sl('Memeriksa...');
   try{
-    const res=await aF(`${API_R}?table=${TBL}&x_01_eq=${token}`,{headers:{'X-Custom-Auth':AUTH}});
-    if(!res.success||!res.count){localStorage.clear();hl();ss('screenDaftar');loadPaket();return}
+    const res=await aF(`${API_R}?table=${TBL}&x_01_eq=${encodeURIComponent(token)}`,{headers:{'X-Custom-Auth':AUTH}});
+    if(!res.success)throw errNet('Server sedang bermasalah.');
+    if(!res.count){localStorage.clear();hl();ss('screenDaftar');loadPaket().catch(()=>{});return}
     cu=res.data[0];localStorage.setItem('db_id',cu.id_x);
     // ── FAILOVER pindah server (manual): record di server aktif ini bisa saja
     // masih kosong (mis. baru pindah URL dari server lama yang bermasalah) —
@@ -2007,7 +2141,7 @@ async function farC(token){
     await failoverIsiDariBackupLokal(token);
     vMap={};if(cu.x_09){try{const v=JSON.parse(cu.x_09);Object.entries(v).forEach(([k,vl])=>{if(k&&/^[a-zA-Z0-9_]+$/.test(k))vMap[k]=parseInt(vl)||0})}catch{}}
     await loadAC();await goNext2();
-  }catch(e){console.error(e);hl();ss('screenDaftar');loadPaket()}
+  }catch(e){console.error('[farC]',e);tampilGagalKoneksi('Gagal memuat progres tes. Periksa koneksi internet Anda, lalu tekan Coba Lagi.',()=>farC(token))}
   finally{hl()}
 }
 
@@ -2020,7 +2154,7 @@ async function wOpen(idx){
 
   sl('Memuat tes...');
   try{
-    const b=wBL[idx];if(!b.data)b.data=await(await fetch(b.dataUrl+'?v='+Date.now())).json();
+    const b=wBL[idx];if(!b.data)b.data=await aJ(b.dataUrl);
     const d=b.data;
     cfg={
       _taskId:b._taskId,title:d.title||'Tes',desc:d.desc||'',
@@ -2034,11 +2168,11 @@ async function wOpen(idx){
     const it=$('exImgTop'),ib=$('exImgBottom');it.style.display=cfg.exImgTop?'':'none';ib.style.display=cfg.exImgBottom?'':'none';
     if(cfg.exImgTop)it.src=cfg.exImgTop;if(cfg.exImgBottom)ib.src=cfg.exImgBottom;
     $('exampleBlock').style.display=(cfg.exImgTop||cfg.exImgBottom||cfg.exNote)?'':'none';ss('screenStart');tampilTopBarId();
-  }catch(e){alert('Gagal: '+e.message);hl();if(wBL.length>1)wDash()}
+  }catch(e){console.error('[wOpen]',e);tampilGagalKoneksi('Tes gagal dimuat ('+e.message+'). Periksa koneksi internet, lalu tekan Coba Lagi.',()=>wOpen(idx))}
 }
 async function wDash(){
   sl('Memuat daftar...');
-  for(let i=0;i<wBL.length;i++){if(!wBL[i].data){try{wBL[i].data=await(await fetch(wBL[i].dataUrl+'?v='+Date.now())).json()}catch{wBL[i].data={title:'Tes '+wBL[i].fileKey}}}}
+  for(let i=0;i<wBL.length;i++){if(!wBL[i].data){try{wBL[i].data=await aJ(wBL[i].dataUrl)}catch{wBL[i].data={title:'Tes '+wBL[i].fileKey}}}}
   hl();$('welcomeName').innerText='Halo, '+(gBio('bioNama')||'Peserta')+'!';
   const g=$('taskGrid');g.innerHTML='';let fp=null;
   wBL.forEach((b,i)=>{
@@ -2061,15 +2195,17 @@ async function wStart(){
       wDualFirst=s.dualFirst||null;  // resume state dual
     }
     else{wQi=0;wUA=[];wSkip=[];wAns=[];wDualFirst=null;}
+    // Semua soal WHO sudah terjawab tapi pengiriman sebelumnya gagal → kirim ulang, jangan tampilkan soal lagi
+    if(wQs.length&&wAns.length>=wQs.length&&!wSkip.length){wEnd();return}
     $('testTitle').innerText=shortTitle(cfg.title);ss('screenTest');wRQ();
-  }catch(e){alert('Gagal: '+e.message);if(wBL.length>1)wDash()}finally{hl()}
+  }catch(e){alert('Gagal: '+e.message);if(wBL.length>1)wDash()}finally{if(!_endBusy)hl()}
 }
 
 // ── State tambahan untuk mode dual ──
 let wDualFirst=null; // menyimpan pilihan pertama (paling sesuai)
 
 function wRQ(){
-  wUP();
+  kunciTap();wUP();
   if(wQi<0||wQi>=wQs.length){if(wSkip.length>0){wQi=wSkip.shift();wSS()}else{wEnd();return}}
   if(cfg._whoDual){wRQ_dual();return}  // ← arahkan ke render dual
   // ── Mode normal (1 klik) ──
@@ -2082,6 +2218,7 @@ function wRQ(){
 
 // ── Render mode dual ──
 function wRQ_dual(){
+  kunciTap();
   const q=wQs[wQi],opts=q.options||{};
   const wb=wSkip.includes(wQi)?' '+SB:'';
   const isStep2=wDualFirst!==null;
@@ -2108,6 +2245,7 @@ function wRQ_dual(){
 
 // ── Handler klik mode dual ──
 function wSC_dual(k){
+  if(!tapOk())return;
   if(wDualFirst===null){
     // Klik pertama: simpan, render ulang dengan step 2
     wDualFirst=k;
@@ -2124,7 +2262,7 @@ function wSC_dual(k){
   }
 }
 
-function wSC(k){wMA(wQi);wUA.push(k);wSS();wGN()}
+function wSC(k){if(!tapOk())return;wMA(wQi);wUA.push(k);wSS();wGN()}
 function wSS(){localStorage.setItem('_st_'+cfg._taskId,JSON.stringify({qIndex:wQi,userAnswers:wUA,skippedIndices:wSkip,answeredIndices:wAns,dualFirst:wDualFirst}))}
 function wGN(){
   let f=-1;for(let i=wQi+1;i<wQs.length;i++){if(!wAns.includes(i)&&!wSkip.includes(i)){f=i;break}}
@@ -2147,9 +2285,10 @@ function wUP(){const t=wQs.length,d=wAns.length;$('progressBar').style.width=(t?
 // diperbaiki untuk mengecek WHO spesifik sesuai posisinya di urutan paket (UT).
 function wAfT(){goNext2()}
 async function wEnd(){
+  if(_endBusy)return;_endBusy=true;
   sl('Menyimpan...');const id=localStorage.getItem('db_id');
   try{
-    const cur=await aG(id),sf=cfg.saveField;let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
+    const cur=await aGd(id),sf=cfg.saveField;let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
     o[cfg._taskId]=wUA.join(';')+';';const v=JSON.stringify(o);await aP(id,{[sf]:v});
     localStorage.removeItem('_st_'+cfg._taskId);wDualFirst=null;cu=cur.data;cu[sf]=v;
     // Catat selesai ke log_selesai (PERBAIKAN: dulu WHO tidak pernah tercatat di sini,
@@ -2159,7 +2298,8 @@ async function wEnd(){
     if(await cekTriggerCheckpoint(id,_bioSelesai))return;
     wAfT();
   }
-  catch(e){alert('Gagal: '+e.message);hl()}
+  catch(e){console.error('[wEnd]',e);tampilGagalKoneksi('Jawaban Anda BELUM terkirim ke server ('+e.message+'). Jawaban tetap aman tersimpan di perangkat ini. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>wEnd())}
+  finally{_endBusy=false}
 }
 
 // Monitor
@@ -2219,7 +2359,7 @@ function startGlobalPolling(){
         cu=res.data;
         let bioObj={};try{bioObj=JSON.parse(cu.x_02||'{}')}catch{}
         const status=bioObj.status||'nonaktif';
-        if(bioObj.logout===true){hl();ss('screenDaftar');loadPaket();_globalPollBusy=false;return;}
+        if(bioObj.logout===true){hl();ss('screenDaftar');loadPaket().catch(()=>{});_globalPollBusy=false;return;}
         if(status==='aktif'){
           stopGlobalPolling();
           const st=$('tungguStatus'),tx=$('tungguStatusTxt'),btn=$('btnMulaiTes');
@@ -2394,11 +2534,11 @@ async function doLogout(dbId){
     // Reset flag logout di x_02
     let bioObj={};try{bioObj=JSON.parse(cu.x_02||'{}')}catch{}
     bioObj.logout=false;
-    await fetch(`${API_W}?table=${TBL}&id_x=${dbId}`,{
+    await aF(`${API_W}?table=${TBL}&id_x=${dbId}`,{
       method:'PUT',
       headers:{'Content-Type':'application/json','X-Custom-Auth':AUTH},
       body:JSON.stringify({x_02:JSON.stringify(bioObj)})
-    });
+    },{timeout:8000,retry:0});
   }catch(e){console.warn('[logout] gagal reset flag:',e)}
   // Bersihkan sesi lokal
   localStorage.clear();
@@ -2416,7 +2556,7 @@ async function doLogout(dbId){
   resetPaketAktif(); // paket berikutnya diambil lagi dari x_20 token yang login
   hl();
   ss('screenDaftar');
-  loadPaket();
+  loadPaket().catch(()=>{});
   startGlobalPolling();
 }
 
@@ -2461,14 +2601,15 @@ let _kontrolInfo={aktif:false,waktu_mulai:'',link:''};
 async function cekKontrol(){
   try{
     const res=await aF(`${API_R_KONTROL}?table=${TBL_K}&id_x=1`,{headers:{'X-Custom-Auth':AUTH}});
-    if(!res.success||!res.data)return{aktif:false,waktu_mulai:'',link:''};
+    if(!res.success)return{aktif:false,error:true,waktu_mulai:'',link:''};
+    if(!res.data)return{aktif:false,waktu_mulai:'',link:''};
     let raw={};try{raw=JSON.parse(res.data.x_01||'{}')}catch{}
     const paketArr=Array.isArray(raw.paket)?raw.paket:[];
     const entry=paketArr.find(p=>(p.nama||'').trim()===AUTO_PAKET);
     if(!entry)return{aktif:false,waktu_mulai:'',link:''};
     _kontrolInfo={aktif:(entry.status||'').trim()==='aktif',waktu_mulai:entry.waktu_mulai||'',link:entry.link||''};
     return _kontrolInfo;
-  }catch{return{aktif:false,waktu_mulai:'',link:''}}
+  }catch(e){console.warn('[cekKontrol]',e);return{aktif:false,error:true,waktu_mulai:'',link:''}}
 }
 
 function showZoomTunggu(){
@@ -2510,9 +2651,13 @@ function showScreenTutup(info){
       const fmt=target.toLocaleString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'});
       document.getElementById('cdWaktuLabel').textContent='📅 '+fmt+' WIB';
       if(_cdInterval)clearInterval(_cdInterval);
+      // Reload otomatis HANYA kalau countdown benar-benar berjalan dari positif ke nol.
+      // Kalau waktu_mulai sudah lewat tapi status belum aktif, serahkan ke polling
+      // (dulu: reload tiap 3 detik tanpa henti).
+      const awalPositif=(target-new Date())>0;
       function tick(){
         const now=new Date(),diff=target-now;
-        if(diff<=0){clearInterval(_cdInterval);['cdHari','cdJam','cdMenit','cdDetik'].forEach(id=>$(id).textContent='00');setTimeout(()=>location.reload(),3000);return}
+        if(diff<=0){clearInterval(_cdInterval);['cdHari','cdJam','cdMenit','cdDetik'].forEach(id=>$(id).textContent='00');if(awalPositif)setTimeout(()=>location.reload(),3000);return}
         const h=Math.floor(diff/3600000);
         document.getElementById('cdHari').textContent=String(Math.floor(h/24)).padStart(2,'0');
         document.getElementById('cdJam').textContent=String(h%24).padStart(2,'0');
@@ -2912,7 +3057,8 @@ window.onload = async () => {
   // Mode 0: paket BELUM diketahui sampai token masuk (diambil dari kolom x_20).
   if (MINTA_TOKEN_SETELAH > 0) {
     sl('Memeriksa paket...');
-    if (!(await siapkanPaket())) { showPaketNotFoundScreen(); return; }
+    try { if (!(await siapkanPaket())) { showPaketNotFoundScreen(); return; } }
+    catch (e) { tampilGagalKoneksi('Gagal memuat paket tes. Periksa koneksi internet Anda, lalu coba lagi.', () => location.reload()); return; }
   }
 
   const tok = localStorage.getItem('token');
@@ -2921,8 +3067,11 @@ window.onload = async () => {
     const _pLama = localStorage.getItem('_p');
     sl('Memeriksa sesi...');
     try {
-      const res = await aF(`${API_R}?table=${TBL}&x_01_eq=${tok}`, { headers: { 'X-Custom-Auth': AUTH } });
-      if (!res.success || !res.count) { localStorage.clear(); resetPaketAktif(); tampilAwalDaftar(); return; }
+      const res = await aF(`${API_R}?table=${TBL}&x_01_eq=${encodeURIComponent(tok)}`, { headers: { 'X-Custom-Auth': AUTH } });
+      // Sesi HANYA dihapus kalau server menjawab dengan jelas bahwa token tidak ada.
+      // success:false = server bermasalah → lempar ke catch (tampil layar Coba Lagi, sesi aman).
+      if (!res.success) throw errNet('Server sedang bermasalah.');
+      if (!res.count) { localStorage.clear(); resetPaketAktif(); tampilAwalDaftar(); return; }
       cu = res.data[0];
 
       // ── PAKET dari kolom x_20 token: kosong / tidak ada di alat_tes → DITOLAK ──
@@ -2985,7 +3134,15 @@ window.onload = async () => {
       } else {
         hl(); ss('screenTunggu'); showZoomTunggu(); startGlobalPolling();
       }
-    } catch (e) { console.error('[INIT]', e); localStorage.clear(); resetPaketAktif(); tampilAwalDaftar(); }
+    } catch (e) {
+      console.error('[INIT]', e);
+      // JANGAN hapus sesi di sini: error jaringan/server sesaat tidak boleh menghapus
+      // token, jawaban yang sedang dikerjakan (_st_*), state Kraepelin, maupun backup failover.
+      tampilGagalKoneksi(isNet(e)
+        ? 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda, lalu tekan Coba Lagi. Jawaban Anda tetap tersimpan di perangkat ini.'
+        : 'Terjadi kesalahan saat memuat sesi Anda (' + (e && e.message || e) + ').',
+        () => location.reload(), { gantiToken: true });
+    }
     return;
   }
 
@@ -2994,6 +3151,7 @@ window.onload = async () => {
     // Mode checkpoint: status buka/tutup tes dicek pakai paket default
     sl('Memeriksa status tes...');
     const kontrol = await cekKontrol();
+    if (kontrol.error) { tampilGagalKoneksi('Gagal memeriksa status tes. Periksa koneksi internet Anda, lalu coba lagi.', () => location.reload()); return; }
     if (!kontrol.aktif) { showScreenTutup(kontrol); return; }
   }
   // Mode 0: tampilkan form token (status tutup/buka dicek setelah paket diketahui dari x_20)
@@ -3004,13 +3162,16 @@ window.onload = async () => {
 <script>
 // ═══ KREPLIN ENGINE ═══
 let _kCfg={},_kKolom=0,_kSoalIdx=0,_kBenar=0,_kSalah=0,_kTimer=null,_kTL=0,_kLog=[],_kA=0,_kB=0,_kDone=false,_kIsTrial=false;
+let _kDeadline=null;            // batas waktu kolom aktif (epoch ms) — sisa waktu dihitung dari jam
+let _kSaveQ=Promise.resolve();  // antrean simpan ke server: BERURUTAN, supaya request lama tidak menimpa yang baru
+let _kSelesaiBusy=false;
 const _kSK='_krep_state';
 
 function kreplinSaveState(){
   localStorage.setItem(_kSK,JSON.stringify({
     kolom:_kKolom,soalIdx:_kSoalIdx,benar:_kBenar,salah:_kSalah,
     benarPrev:_kBenarPrev,salahPrev:_kSalahPrev,
-    timeLeft:_kTL,log:_kLog,introShown:true
+    timeLeft:_kTL,deadline:_kDeadline,log:_kLog,introShown:true,selesai:_kDone
   }));
 }
 
@@ -3026,7 +3187,7 @@ async function kreplinStart(ref){
   let title='Tes Kraepelin',instructions='',desc='',exNote='';
   if(ref&&ref.dataUrl){
     try{
-      const raw=await(await fetch(ref.dataUrl+'?v='+Date.now())).json();
+      const raw=await aJ(ref.dataUrl);
       if(raw&&raw.meta){
         const m=raw.meta;
         if(m.title)title=m.title;
@@ -3045,7 +3206,7 @@ async function kreplinStart(ref){
 
   // Cek apakah ada state tersimpan (resume setelah refresh)
   const saved=kreplinLoadState();
-  if(saved&&saved.introShown&&saved.kolom&&saved.kolom<=meta.totalKolom){
+  if(saved&&saved.introShown&&saved.kolom){
     // Resume langsung tanpa intro
     _kKolom=saved.kolom;
     _kSoalIdx=saved.soalIdx||0;
@@ -3053,10 +3214,14 @@ async function kreplinStart(ref){
     _kSalah=saved.salah||0;
     _kBenarPrev=saved.benarPrev||0;
     _kSalahPrev=saved.salahPrev||0;
-    _kTL=saved.timeLeft||meta.detikPerKolom;
+    _kTL=(saved.timeLeft!=null?saved.timeLeft:meta.detikPerKolom);
+    _kDeadline=saved.deadline||null;
     _kLog=saved.log||[];
-    ss('screenKreplin');hl();
     localStorage.setItem('_activeTask','kreplin');
+    // Semua kolom sudah selesai tapi penyimpanan akhir belum sukses (mis. jaringan putus
+    // lalu refresh) → langsung kirim ulang hasil. Dulu: kolom > total membuat tes diulang dari intro.
+    if(saved.selesai||_kKolom>meta.totalKolom){_kDone=false;await kreplinSelesai();return}
+    ss('screenKreplin');hl();
     $('krepTrialNoticeTest').style.display=_kIsTrial?'':'none';
     kreplinRenderKolom();
     kreplinSoalBaru();
@@ -3080,7 +3245,7 @@ async function kreplinStart(ref){
 
 function kreplinRun(){
   _kKolom=1;_kBenar=0;_kSalah=0;_kBenarPrev=0;_kSalahPrev=0;_kLog=[];_kDone=false;_kSoalIdx=0;
-  _kTL=_kCfg.detikPerKolom||30;
+  _kTL=_kCfg.detikPerKolom||30;_kDeadline=null;
   localStorage.setItem('_activeTask','kreplin');
   kreplinSaveState();
   ss('screenKreplin');
@@ -3099,7 +3264,7 @@ function kreplinRenderKolom(){
 function kreplinNextKolom(){
   if(_kKolom>_kCfg.totalKolom){kreplinSelesai();return}
   _kSoalIdx=0;
-  _kTL=_kCfg.detikPerKolom||30;
+  _kTL=_kCfg.detikPerKolom||30;_kDeadline=null;
   kreplinRenderKolom();
   kreplinSoalBaru();
   kreplinSaveState();
@@ -3169,44 +3334,57 @@ function kreplinCatatKolom(){
   _kLog.push({kolom:_kKolom,soal:_kSoalIdx,benar:benarKolom,salah:salahKolom});
   _kBenarPrev=_kBenar;
   _kSalahPrev=_kSalah;
-  // Simpan progress ke server setiap akhir kolom
+  // Simpan progress ke server setiap akhir kolom (lewat antrean berurutan).
+  // Gagal di sini tidak masalah: hasil lengkap dikirim ulang di kreplinSelesai().
+  kreplinAntreSimpan().catch(e=>console.warn('[kreplin] gagal simpan kolom (akan dikirim ulang di akhir):',e));
+}
+
+// Antrean simpan Kraepelin. Payload diambil SAAT dipanggil (snapshot), lalu dikirim
+// setelah request sebelumnya selesai — dulu request paralel bisa tiba tidak berurutan,
+// sehingga simpan kolom 44 yang lambat bisa MENIMPA hasil akhir 45 kolom.
+function kreplinAntreSimpan(){
   const dbId=localStorage.getItem('db_id');
-  if(dbId){
-    aG(dbId).then(cur=>{
-      const sf='x_06';
-      let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
-      o.kreplin=kreplinBuildPayload();
-      const upd={};upd[sf]=JSON.stringify(o);
-      return aP(dbId,upd).then(()=>{cu=cur.data;cu[sf]=upd[sf];});
-    }).catch(e=>console.warn('[kreplin] gagal simpan kolom:',e));
-  }
+  if(!dbId)return Promise.resolve();
+  const payload=kreplinBuildPayload();
+  const job=_kSaveQ.catch(()=>{}).then(async()=>{
+    const cur=await aGd(dbId);
+    const sf='x_06';
+    let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
+    o.kreplin=payload;
+    const upd={[sf]:JSON.stringify(o)};
+    await aP(dbId,upd);
+    cu={...cur.data,...upd};
+  });
+  _kSaveQ=job;
+  return job;
 }
 
 function kreplinStartTimer(){
-  if(_kTimer)clearInterval(_kTimer);
-  kreplinUpdTimer();
-  _kTimer=setInterval(()=>{
-    _kTL--;kreplinUpdTimer();kreplinSaveState();
-    if(_kTL<=0){
-      clearInterval(_kTimer);_kTimer=null;
-      kreplinCatatKolom();
-      _kKolom++;kreplinNextKolom();
-    }
-  },1000);
+  // Kolom baru → deadline segar
+  _kDeadline=Date.now()+(_kCfg.detikPerKolom||30)*1000;
+  kreplinJalankanTimer();
 }
 
 function kreplinStartTimerResume(sisaWaktu){
+  // Resume: pakai deadline tersimpan (waktu selama refresh/offline tetap terhitung).
+  // State lama tanpa deadline → bentuk dari sisa waktu tersimpan.
+  if(!_kDeadline)_kDeadline=Date.now()+Math.max(0,sisaWaktu||0)*1000;
+  kreplinJalankanTimer();
+}
+
+function kreplinJalankanTimer(){
   if(_kTimer)clearInterval(_kTimer);
-  _kTL=sisaWaktu;
-  kreplinUpdTimer();
-  _kTimer=setInterval(()=>{
-    _kTL--;kreplinUpdTimer();kreplinSaveState();
+  const tick=()=>{
+    _kTL=Math.max(0,Math.ceil((_kDeadline-Date.now())/1000));
+    kreplinUpdTimer();kreplinSaveState();
     if(_kTL<=0){
       clearInterval(_kTimer);_kTimer=null;
       kreplinCatatKolom();
       _kKolom++;kreplinNextKolom();
     }
-  },1000);
+  };
+  _kTimer=setInterval(tick,1000);
+  tick(); // langsung cek: kalau deadline sudah lewat (mis. lama offline), kolom ditutup sekarang
 }
 
 function kreplinUpdTimer(){
@@ -3217,27 +3395,29 @@ function kreplinUpdTimer(){
 }
 
 async function kreplinSelesai(){
-  if(_kDone)return;_kDone=true;
+  if(_kSelesaiBusy)return;_kSelesaiBusy=true;_kDone=true;
   if(_kTimer){clearInterval(_kTimer);_kTimer=null;}
-  kreplinClearState();
-  localStorage.removeItem('_activeTask');
+  // PERBAIKAN: state lokal TIDAK dihapus sebelum server mengonfirmasi tersimpan.
+  // Ditandai selesai=true supaya refresh langsung mengirim ulang, bukan mengulang tes.
+  kreplinSaveState();
   const dbId=localStorage.getItem('db_id');
   let _bioSelesai=null;
   if(dbId){
     sl('Menyimpan hasil...');
     try{
-      const cur=await aG(dbId);
-      const sf='x_06';
-      let o={};try{o=JSON.parse(cur.data[sf]||'{}')}catch{}
-      o.kreplin=kreplinBuildPayload();
-      const upd={};upd[sf]=JSON.stringify(o);
-      await aP(dbId,upd);
-      cu=cur.data;cu[sf]=upd[sf];
-      // Catat selesai ke log_selesai (PERBAIKAN: dulu Kraepelin tidak pernah tercatat
-      // di sini, jadi tidak ikut dihitung checkpoint MINTA_TOKEN_SETELAH sesuai urutan paket)
-      _bioSelesai=await catatSelesaiSubtes(dbId,'kreplin',tsNow());
-    }catch(e){console.warn('[kreplin] gagal simpan:',e)}
+      await kreplinAntreSimpan();
+    }catch(e){
+      console.error('[kreplin] gagal simpan akhir:',e);
+      _kSelesaiBusy=false;
+      tampilGagalKoneksi('Hasil Tes Kraepelin BELUM terkirim ke server ('+e.message+'). Hasil tetap aman tersimpan di perangkat ini. Periksa koneksi internet, lalu tekan Coba Lagi.',()=>kreplinSelesai());
+      return;
+    }
+    // Catat selesai ke log_selesai (dihitung checkpoint MINTA_TOKEN_SETELAH sesuai urutan paket)
+    _bioSelesai=await catatSelesaiSubtes(dbId,'kreplin',tsNow());
   }
+  kreplinClearState();
+  localStorage.removeItem('_activeTask');
+  _kSelesaiBusy=false;
   hl();
   if(dbId && await cekTriggerCheckpoint(dbId,_bioSelesai))return;
   $('doneIcon').innerText='✅';
