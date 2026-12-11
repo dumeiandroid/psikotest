@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Create Token</title>
+<style>
+:root {
+    --primary: #667eea;
+    --purple: #764ba2;
+    --success: #28a745;
+    --danger: #dc3545;
+    --text: #1e293b;
+    --muted: #64748b;
+    --border: #e2e8f0;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background: linear-gradient(135deg, var(--primary) 0%, var(--purple) 100%);
+    min-height: 100vh;
+    padding: 20px;
+}
+.main { max-width: 560px; margin: 0 auto; }
+
+/* ── LOGIN ── */
+#loginScreen {
+    display: flex; align-items: center; justify-content: center;
+    min-height: calc(100vh - 40px);
+}
+.login-card {
+    background: #fff; border-radius: 18px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+    padding: 32px 28px; width: 100%; max-width: 380px;
+}
+.login-card h1 {
+    font-size: 22px; font-weight: 800; color: var(--text);
+    text-align: center; margin-bottom: 6px;
+}
+.login-card .sub {
+    font-size: 12.5px; color: var(--muted); text-align: center;
+    margin-bottom: 24px;
+}
+.form-group { margin-bottom: 16px; }
+.form-group label {
+    display: block; font-size: 12px; font-weight: 700; color: var(--muted);
+    margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.04em;
+}
+.ctrl-input {
+    width: 100%; padding: 12px 14px; border: 2px solid var(--border);
+    border-radius: 10px; font-size: 14px; outline: none;
+    transition: border-color 0.2s; background: #fff; color: var(--text);
+}
+.ctrl-input:focus { border-color: var(--primary); }
+
+.remember-row {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 18px; cursor: pointer;
+    user-select: none;
+}
+.remember-row input[type="checkbox"] {
+    width: 17px; height: 17px; accent-color: var(--primary); cursor: pointer;
+}
+.remember-row span {
+    font-size: 13px; color: var(--text); font-weight: 600;
+}
+
+.login-error {
+    background: #fee2e2; color: #b91c1c; font-size: 12.5px;
+    padding: 9px 12px; border-radius: 8px; margin-bottom: 14px;
+    display: none; font-weight: 600;
+}
+.login-error.show { display: block; }
+
+/* ── APP ── */
+.topbar { color: white; text-align: center; margin-bottom: 18px; position: relative; }
+.topbar h1 { font-size: 20px; font-weight: 800; margin-bottom: 4px; }
+.topbar p { font-size: 12.5px; opacity: .85; }
+.user-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+}
+.user-info {
+    color: #fff; font-size: 12.5px; font-weight: 600;
+    background: rgba(255,255,255,0.15);
+    padding: 6px 14px; border-radius: 99px;
+}
+.user-info b { font-weight: 800; }
+.logout-btn {
+    background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.35);
+    color: #fff; font-size: 12.5px; font-weight: 700;
+    padding: 6px 14px; border-radius: 99px; cursor: pointer;
+    transition: all .15s;
+}
+.logout-btn:hover { background: rgba(255,255,255,0.3); }
+
+.srv-wrap {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 8px; margin-top: 14px;
+}
+.srv-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 1.5px;
+    text-transform: uppercase; opacity: .75;
+}
+.srv-chip {
+    padding: 5px 14px; border: 1px solid rgba(255,255,255,0.35);
+    border-radius: 99px; background: rgba(255,255,255,0.08);
+    color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all .15s;
+}
+.srv-chip:hover:not(.active) { background: rgba(255,255,255,0.18); }
+.srv-chip.active { background: #fff; color: #5a67d8; border-color: #fff; }
+
+.card {
+    background: #fff; border-radius: 16px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.15);
+    padding: 20px; margin-bottom: 16px;
+}
+.card-title {
+    font-size: 14px; font-weight: 700; color: var(--text);
+    margin-bottom: 12px; padding-bottom: 10px;
+    border-bottom: 2px solid #f0f2ff;
+}
+
+textarea.paste-area {
+    width: 100%; min-height: 150px; resize: vertical;
+    padding: 14px; border: 2px solid var(--border); border-radius: 12px;
+    font-family: 'Consolas', 'Courier New', monospace; font-size: 13px;
+    color: var(--text); outline: none; transition: border-color .2s;
+    background: #fafbff; line-height: 1.6;
+}
+textarea.paste-area:focus { border-color: var(--primary); }
+.hint { font-size: 11.5px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+
+.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 12px 22px; border: none; border-radius: 10px;
+    font-size: 14px; font-weight: 700; cursor: pointer; transition: all 0.2s;
+    white-space: nowrap;
+}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn-primary {
+    background: linear-gradient(135deg, var(--primary), var(--purple));
+    color: white; box-shadow: 0 3px 10px rgba(102,126,234,.3);
+}
+.btn-primary:hover:not(:disabled) { opacity: 0.92; transform: translateY(-1px); }
+.btn-success { background: linear-gradient(135deg, #28a745, #20c997); color: white; }
+.btn-success:hover:not(:disabled) { opacity: 0.92; }
+.btn-outline { background: white; color: var(--muted); border: 2px solid var(--border); }
+.btn-outline:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+.btn-block { width: 100%; }
+.btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+.stats-row {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 10px; margin-bottom: 14px;
+}
+.stat-box { background: #f0f2ff; border-radius: 12px; padding: 12px; text-align: center; }
+.stat-num { font-size: 22px; font-weight: 800; color: var(--primary); line-height: 1; margin-bottom: 4px; }
+.stat-label { font-size: 10.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.stat-box.ok .stat-num { color: var(--success); }
+.stat-box.danger .stat-num { color: var(--danger); }
+
+.table-wrap {
+    overflow-x: auto; border: 1.5px solid var(--border);
+    border-radius: 12px; max-height: 340px; overflow-y: auto;
+}
+table.preview-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.preview-tbl thead th {
+    background: linear-gradient(135deg, var(--primary), var(--purple));
+    color: white; padding: 10px 12px; font-weight: 700; text-align: left;
+    position: sticky; top: 0; white-space: nowrap;
+}
+table.preview-tbl tbody td { padding: 8px 12px; border-bottom: 1px solid #eef0f6; }
+table.preview-tbl tbody tr:nth-child(even) { background: #fafbff; }
+.token-cell { font-family: 'Courier New', monospace; font-weight: 700; color: #5a67d8; }
+
+.loading-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.spinner-sm {
+    border: 3px solid #f3f3f3; border-top: 3px solid var(--primary);
+    border-radius: 50%; width: 16px; height: 16px;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: #1e293b; color: white; padding: 12px 22px; border-radius: 99px;
+    font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    z-index: 9999; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+
+/* ── TABS ── */
+.tabs-wrap {
+    display: flex; gap: 8px; margin-bottom: 16px;
+    background: rgba(255,255,255,0.15); padding: 6px; border-radius: 14px;
+}
+.tab-btn {
+    flex: 1; padding: 10px 12px; border: none; border-radius: 10px;
+    background: transparent; color: #fff; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; transition: all .15s; opacity: .8;
+}
+.tab-btn:hover { opacity: 1; }
+.tab-btn.active { background: #fff; color: var(--primary); opacity: 1; }
+.tab-btn .tab-count {
+    display: inline-block; background: var(--danger); color: #fff;
+    font-size: 10.5px; font-weight: 800; border-radius: 99px;
+    padding: 1px 7px; margin-left: 6px; vertical-align: middle;
+}
+.tab-btn.active .tab-count { background: var(--danger); color: #fff; }
+
+/* ── GANTI USER LIST ── */
+.gu-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px;
+    margin-bottom: 8px;
+}
+.gu-item .gu-nama { font-weight: 700; color: var(--text); font-size: 13px; }
+.gu-item .gu-id { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.gu-empty { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 0; }
+.gu-error { color: var(--danger); font-size: 13px; text-align: center; padding: 18px 0; }
+
+/* ── DROPDOWN PAKET (dengan pencarian di atas daftar) ── */
+.paket-dd { position: relative; }
+.paket-dd-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    text-align: left; cursor: pointer;
+}
+.paket-dd-btn .ph { color: var(--muted); }
+.paket-dd-btn .caret { color: var(--muted); font-size: 12px; transition: transform .15s; }
+.paket-dd.open .paket-dd-btn { border-color: var(--primary); }
+.paket-dd.open .caret { transform: rotate(180deg); }
+.paket-dd.invalid .paket-dd-btn { border-color: var(--danger); }
+.paket-dd-panel {
+    display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 50;
+    background: #fff; border: 2px solid var(--primary); border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(0,0,0,.18); overflow: hidden;
+}
+.paket-dd.open .paket-dd-panel { display: block; }
+.paket-dd-search {
+    width: 100%; padding: 10px 14px; border: none; border-bottom: 1.5px solid var(--border);
+    font-size: 14px; outline: none; background: #fafbff; color: var(--text);
+}
+.paket-dd-list { max-height: 280px; overflow-y: auto; padding: 4px 0; }
+.paket-dd-item { padding: 8px 14px; font-size: 14px; color: var(--text); cursor: pointer; }
+.paket-dd-item:hover, .paket-dd-item.hl { background: #eef2ff; }
+.paket-dd-item.sel { background: var(--primary); color: #fff; font-weight: 600; }
+.paket-dd-item mark { background: #fde68a; color: inherit; padding: 0; border-radius: 2px; }
+.paket-dd-item.sel mark { background: rgba(255,255,255,.35); }
+.paket-dd-empty { padding: 12px 14px; font-size: 13px; color: var(--muted); font-style: italic; }
+.paket-dd-count { padding: 6px 14px 2px; font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════ LOGIN SCREEN ══════════════ -->
+<div id="loginScreen">
+    <div class="login-card">
+        <h1>🔑 Create Token</h1>
+        <div class="sub">Silakan login untuk melanjutkan</div>
+
+        <div class="login-error" id="loginError"></div>
+
+        <div class="form-group">
+            <label>Username</label>
+            <input type="text" class="ctrl-input" id="loginUser" placeholder="username"
+                onkeydown="if(event.key==='Enter') doLogin()">
+        </div>
+        <div class="form-group">
+            <label>Password</label>
+            <input type="password" class="ctrl-input" id="loginPass" placeholder="password"
+                onkeydown="if(event.key==='Enter') doLogin()">
+        </div>
+
+        <label class="remember-row">
+            <input type="checkbox" id="rememberMe">
+            <span>Ingat saya (tidak perlu login lagi)</span>
+        </label>
+
+        <button class="btn btn-primary btn-block" id="btnLogin" onclick="doLogin()">
+            🔓 Login
+        </button>
+        <div id="loginLoading" style="display:none;margin-top:12px;justify-content:center;" class="loading-inline">
+            <div class="spinner-sm"></div> <span>Memeriksa...</span>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════ APP SCREEN ══════════════ -->
+<div class="main" id="appScreen" style="display:none;">
+    <div class="topbar">
+        <h1>🔑 Create Token</h1>
+        <p>Paste daftar nama → generate &amp; simpan otomatis</p>
+    </div>
+
+    <div class="user-bar">
+        <div class="user-info">👤 <b id="userLabel">-</b></div>
+        <button class="logout-btn" onclick="doLogout()">🚪 Logout</button>
+    </div>
+
+    <div class="srv-wrap" style="margin-bottom:16px;">
+        <span class="srv-label">Server</span>
+        <div id="srvChips" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;"></div>
+    </div>
+
+    <!-- ══════════════ TAB SWITCH ══════════════ -->
+    <div class="tabs-wrap">
+        <button class="tab-btn active" id="tabBtnToken" onclick="switchTab('token')">🔑 Buat Token</button>
+        <button class="tab-btn" id="tabBtnGantiUser" onclick="switchTab('gantiUser')">
+            🔄 Ganti User<span class="tab-count" id="tabGantiUserCount" style="display:none;">0</span>
+        </button>
+    </div>
+
+    <!-- ══════════════ TAB: BUAT TOKEN ══════════════ -->
+    <div id="tabToken">
+
+    <!-- PILIH PAKET (wajib, disimpan ke kolom x_20) -->
+    <div class="card">
+        <div class="card-title">📦 Pilih Paket <span style="color:var(--danger);">*</span></div>
+        <div style="display:flex; gap:10px; align-items:center;">
+            <input type="hidden" id="paketSelect" value="">
+            <div class="paket-dd" id="paketDD" style="flex:1;">
+                <button type="button" class="ctrl-input paket-dd-btn" id="paketBtn" onclick="togglePaketDD()">
+                    <span id="paketBtnLabel" class="ph">⏳ Memuat daftar paket...</span>
+                    <span class="caret">▾</span>
+                </button>
+                <div class="paket-dd-panel" id="paketPanel">
+                    <input type="text" class="paket-dd-search" id="paketSearch" placeholder="🔍 Cari paket... (misal: iq, cpmi)" oninput="filterPaketOptions()" onkeydown="paketSearchKey(event)" autocomplete="off">
+                    <div class="paket-dd-list" id="paketList"></div>
+                </div>
+            </div>
+            <button class="btn btn-outline" type="button" style="padding:10px 14px;" onclick="loadPaketOptions()" title="Muat ulang daftar paket">↻</button>
+        </div>
+        <div class="hint">Wajib dipilih. Disimpan ke kolom <code>x_20</code> (tidak ikut di Copy / Download TXT).</div>
+    </div>
+
+    <!-- INPUT NAMA -->
+    <div class="card">
+        <div class="card-title">📋 Daftar Nama</div>
+        <textarea class="paste-area" id="pasteInput"
+            placeholder="Tempel daftar nama di sini, satu per baris...&#10;contoh:&#10;Budi Santoso&#10;Siti Aminah&#10;Andi Wijaya"
+            oninput="onPasteInputChange()"></textarea>
+        <div class="hint" id="pasteCount" style="display:none;"></div>
+    </div>
+
+    <!-- ANGKA SETELAH NAMA -->
+    <div class="card">
+        <div class="card-title">🔢 Angka Setelah Nama</div>
+        <div class="form-group" style="margin-bottom:0;">
+            <input type="number" class="ctrl-input" id="digitInput" value="1" min="1" max="4">
+            
+        </div>
+    </div>
+
+    <!-- TOMBOL -->
+    <div class="card">
+        <button class="btn btn-primary btn-block" id="btnGenerate" onclick="generateAndSave()" disabled>
+            ⚡ Generate &amp; Simpan Token
+        </button>
+        <div id="loadingArea" style="display:none;margin-top:12px;justify-content:center;" class="loading-inline">
+            <div class="spinner-sm"></div> <span id="loadingLabel">Memproses...</span>
+        </div>
+    </div>
+
+    <!-- HASIL -->
+    <div class="card" id="resultCard" style="display:none;">
+        <div class="card-title">✅ Hasil Token</div>
+
+        <div class="stats-row">
+            <div class="stat-box"><div class="stat-num" id="statTotal">0</div><div class="stat-label">Total</div></div>
+            <div class="stat-box ok"><div class="stat-num" id="statSaved">0</div><div class="stat-label">Tersimpan</div></div>
+            <div class="stat-box danger"><div class="stat-num" id="statFail">0</div><div class="stat-label">Gagal</div></div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="preview-tbl">
+                <thead>
+                    <tr><th style="width:46px">#</th><th>Nama</th><th>Token</th></tr>
+                </thead>
+                <tbody id="resultBody"></tbody>
+            </table>
+        </div>
+
+        <div class="btn-row">
+            <button class="btn btn-success" onclick="copyResult()">📋 Copy Token</button>
+            <button class="btn btn-primary" onclick="downloadTxt()">⬇️ Download TXT</button>
+            <button class="btn btn-outline" onclick="resetAll()">↺ Mulai Ulang</button>
+        </div>
+    </div>
+
+    </div>
+    <!-- /tabToken -->
+
+    <!-- ══════════════ TAB: GANTI USER ══════════════ -->
+    <div id="tabGantiUser" style="display:none;">
+
+        <!-- DAFTAR YANG SEDANG AKTIF GANTI USER -->
+        <div class="card">
+            <div class="card-title">🔄 Ganti User Sedang Aktif</div>
+            <div class="btn-row" style="margin-top:0; margin-bottom:14px;">
+                <button class="btn btn-outline" onclick="muatDaftarGantiUser()">↺ Refresh</button>
+                <button class="btn" style="background:var(--danger); color:#fff;" onclick="nonaktifkanSemuaGantiUser()">⛔ Nonaktifkan Semua</button>
+            </div>
+            <div id="gantiUserLoading" class="loading-inline" style="display:none;">
+                <div class="spinner-sm"></div> <span>Memuat...</span>
+            </div>
+            <div id="gantiUserList"></div>
+            <div class="gu-empty" id="gantiUserEmpty" style="display:none;">Tidak ada peserta dengan Ganti User aktif.</div>
+        </div>
+
+        <!-- AKTIFKAN GANTI USER VIA ID_X -->
+        <div class="card">
+            <div class="card-title">➕ Aktifkan Ganti User</div>
+            <div class="form-group">
+                <label>ID_X Peserta</label>
+                <input type="text" class="ctrl-input" id="inputIdXGantiUser" placeholder="Masukkan id_x peserta..."
+                    onkeydown="if(event.key==='Enter') aktifkanGantiUser()">
+            </div>
+            <button class="btn btn-primary btn-block" id="btnAktifkanGantiUser" onclick="aktifkanGantiUser()">
+                🔄 Aktifkan Ganti User
+            </button>
+            <div id="gantiUserAktifLoading" style="display:none;margin-top:12px;justify-content:center;" class="loading-inline">
+                <div class="spinner-sm"></div> <span>Menyimpan...</span>
+            </div>
+        </div>
+
+    </div>
+    <!-- /tabGantiUser -->
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ══════════════ KONFIGURASI ══════════════ */
+const SERVERS = [
+  { label: 'Lidan',     domain: 'lidan-co-id.pages.dev' },
+  { label: 'Tabi',      domain: 'tabi.my.id'             },
+  { label: 'Mobeli',    domain: 'mobeli.my.id'           },
+  { label: 'TalentMap', domain: 'talentmap.my.id'        },
+];
+let activeSrvIdx = 0;
+const API_PATH_INSERT = '/api/contacts_filter_dinamis6';
+const API_PATH_BASE   = '/api/contacts_filter_dinamis7';
+const AUTH_KEY        = 'admin';
+const TABLE_DEFAULT   = 'nilai1_json';
+const TABLE_ADMINS    = 'admins';
+const DEFAULT_DIGIT   = 1;
+
+function getApiInsert() { return `https://${SERVERS[activeSrvIdx].domain}${API_PATH_INSERT}`; }
+function getApiBase()   { return `https://${SERVERS[activeSrvIdx].domain}${API_PATH_BASE}`; }
+
+/* ══════════════ STATE ══════════════ */
+let rows = [];
+let resultTokens = [];
+let loggedInUser = null;
+
+/* ══════════════ SESSION ══════════════ */
+function saveSession(user, remember) {
+  clearSession();
+  try {
+    if (remember) {
+      localStorage.setItem('ct_user', user);
+      localStorage.setItem('ct_remember', '1');
+    } else {
+      sessionStorage.setItem('ct_user', user);
+    }
+  } catch {}
+}
+function loadSession() {
+  try {
+    const lsUser = localStorage.getItem('ct_user');
+    if (lsUser) return { user: lsUser, remember: true };
+    const ssUser = sessionStorage.getItem('ct_user');
+    if (ssUser) return { user: ssUser, remember: false };
+  } catch {}
+  return null;
+}
+function clearSession() {
+  try {
+    localStorage.removeItem('ct_user');
+    localStorage.removeItem('ct_remember');
+    sessionStorage.removeItem('ct_user');
+  } catch {}
+}
+
+/* ══════════════ LOGIN ══════════════ */
+async function doLogin() {
+  const user = document.getElementById('loginUser').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  const remember = document.getElementById('rememberMe').checked;
+  const errEl = document.getElementById('loginError');
+  errEl.classList.remove('show');
+
+  if (!user || !pass) {
+    errEl.textContent = 'Username dan password wajib diisi.';
+    errEl.classList.add('show');
+    return;
+  }
+
+  const btn = document.getElementById('btnLogin');
+  btn.disabled = true;
+  document.getElementById('loginLoading').style.display = 'flex';
+
+  try {
+    const url = `${getApiBase()}?table=${TABLE_ADMINS}&x_01_eq=${encodeURIComponent(user)}&x_02_eq=${encodeURIComponent(pass)}`;
+    const res = await fetch(url, { headers: { 'X-Custom-Auth': AUTH_KEY } });
+    const data = await res.json();
+
+    if (!data.success) {
+      throw new Error(data.message || 'Gagal menghubungi server.');
+    }
+
+    const count = data.count != null ? data.count : (data.data ? data.data.length : 0);
+    if (count > 0) {
+      loggedInUser = user;
+      saveSession(user, remember);
+      showApp();
+      showToast(remember ? `👋 Selamat datang, ${user} (diingat)` : `👋 Selamat datang, ${user}`);
+    } else {
+      errEl.textContent = 'Username atau password salah.';
+      errEl.classList.add('show');
+    }
+  } catch (e) {
+    errEl.textContent = 'Error: ' + e.message;
+    errEl.classList.add('show');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('loginLoading').style.display = 'none';
+  }
+}
+
+function doLogout() {
+  if (!confirm('Logout dari aplikasi?')) return;
+  clearSession();
+  loggedInUser = null;
+  document.getElementById('loginPass').value = '';
+  document.getElementById('loginUser').value = '';
+  document.getElementById('rememberMe').checked = false;
+  document.getElementById('appScreen').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'flex';
+  resetAll(true);
+  showToast('🚪 Logout berhasil');
+}
+
+function showApp() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('appScreen').style.display = 'block';
+  document.getElementById('userLabel').textContent = loggedInUser || '-';
+  muatDaftarGantiUser();
+  loadPaketOptions();
+}
+
+/* ══════════════ TAB SWITCH ══════════════ */
+let _tabAktif = 'token';
+function switchTab(tab) {
+  _tabAktif = tab;
+  document.getElementById('tabToken').style.display      = tab === 'token'     ? 'block' : 'none';
+  document.getElementById('tabGantiUser').style.display   = tab === 'gantiUser' ? 'block' : 'none';
+  document.getElementById('tabBtnToken').classList.toggle('active', tab === 'token');
+  document.getElementById('tabBtnGantiUser').classList.toggle('active', tab === 'gantiUser');
+  if (tab === 'gantiUser') muatDaftarGantiUser();
+}
+
+/* ══════════════ GANTI USER (dulu "Logout") ══════════════
+   Disimpan sebagai flag `logout` di dalam JSON x_02, sama seperti
+   fitur "Aktifkan Logout" di monitoring_akun.html — hanya istilah
+   yang ditampilkan ke admin diganti jadi "Ganti User" karena di sisi
+   peserta tombolnya juga muncul sebagai "Ganti User". */
+let _gantiUserAktifList = [];
+
+async function ambilRowById(idX) {
+  const tbl = TABLE_DEFAULT;
+  const res = await fetch(`${getApiBase()}?table=${tbl}&id_x=${encodeURIComponent(idX)}`, {
+    headers: { 'X-Custom-Auth': AUTH_KEY }
+  });
+  const json = await res.json();
+  if (!json.success) throw new Error(json.message || 'Gagal mengambil data');
+  const arr = Array.isArray(json.data) ? json.data : (json.data ? [json.data] : []);
+  return arr[0] || null;
+}
+
+async function simpanStatusGantiUser(idX, aktifkan) {
+  const tbl = TABLE_DEFAULT;
+  const row = await ambilRowById(idX);
+  if (!row) throw new Error(`Data dengan id_x ${idX} tidak ditemukan.`);
+  let bioObj = {};
+  try { bioObj = JSON.parse(row.x_02 || '{}'); } catch (e) {}
+  bioObj.logout = aktifkan;
+  const res = await fetch(`${getApiInsert()}?table=${tbl}&id_x=${idX}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY },
+    body: JSON.stringify({ x_02: JSON.stringify(bioObj) })
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.message || 'Gagal menyimpan perubahan');
+  return bioObj.nama || ('ID ' + idX);
+}
+
+async function muatDaftarGantiUser() {
+  const tbl        = TABLE_DEFAULT;
+  const listEl      = document.getElementById('gantiUserList');
+  const emptyEl     = document.getElementById('gantiUserEmpty');
+  const loadingEl   = document.getElementById('gantiUserLoading');
+  loadingEl.style.display = 'flex';
+  emptyEl.style.display   = 'none';
+  listEl.innerHTML = '';
+  try {
+    const res = await fetch(`${getApiBase()}?table=${tbl}`, { headers: { 'X-Custom-Auth': AUTH_KEY } });
+    const json = await res.json();
+    if (!json.success) throw new Error(json.message || 'Gagal memuat data');
+    const semua = json.data || [];
+    _gantiUserAktifList = semua.filter(r => {
+      let b = {};
+      try { b = JSON.parse(r.x_02 || '{}'); } catch (e) {}
+      return b.logout === true;
+    });
+    renderGantiUserList();
+  } catch (e) {
+    listEl.innerHTML = `<div class="gu-error">⚠️ Gagal memuat data: ${escHtml(e.message)}</div>`;
+    updateTabGantiUserCount(0);
+  } finally {
+    loadingEl.style.display = 'none';
+  }
+}
+
+function renderGantiUserList() {
+  const listEl  = document.getElementById('gantiUserList');
+  const emptyEl = document.getElementById('gantiUserEmpty');
+  listEl.innerHTML = '';
+  updateTabGantiUserCount(_gantiUserAktifList.length);
+  if (!_gantiUserAktifList.length) {
+    emptyEl.style.display = 'block';
+    return;
+  }
+  emptyEl.style.display = 'none';
+  _gantiUserAktifList.forEach(row => {
+    let bioObj = {};
+    try { bioObj = JSON.parse(row.x_02 || '{}'); } catch (e) {}
+    const nama = bioObj.nama || ('ID ' + row.id_x);
+    const item = document.createElement('div');
+    item.className = 'gu-item';
+    item.innerHTML = `
+      <div>
+        <div class="gu-nama">${escHtml(nama)}</div>
+        <div class="gu-id">id_x: ${escHtml(String(row.id_x))}</div>
+      </div>
+      <button class="btn btn-outline" style="padding:6px 12px; font-size:12.5px;" onclick="nonaktifkanGantiUser('${escHtml(String(row.id_x))}')">⛔ Nonaktifkan</button>
+    `;
+    listEl.appendChild(item);
+  });
+}
+
+function updateTabGantiUserCount(n) {
+  const badge = document.getElementById('tabGantiUserCount');
+  if (n > 0) {
+    badge.style.display = 'inline-block';
+    badge.textContent = n;
+  } else {
+    badge.style.display = 'none';
+  }
+}
+
+async function aktifkanGantiUser() {
+  const input = document.getElementById('inputIdXGantiUser');
+  const idX = input.value.trim();
+  if (!idX) { showToast('⚠️ Masukkan id_x terlebih dahulu'); return; }
+  const btn = document.getElementById('btnAktifkanGantiUser');
+  btn.disabled = true;
+  document.getElementById('gantiUserAktifLoading').style.display = 'flex';
+  try {
+    const nama = await simpanStatusGantiUser(idX, true);
+    input.value = '';
+    showToast(`🔄 Ganti User diaktifkan untuk ${nama}`);
+    if (_tabAktif !== 'gantiUser') switchTab('gantiUser'); else await muatDaftarGantiUser();
+  } catch (e) {
+    alert('Gagal mengaktifkan Ganti User: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    document.getElementById('gantiUserAktifLoading').style.display = 'none';
+  }
+}
+
+async function nonaktifkanGantiUser(idX) {
+  const row = _gantiUserAktifList.find(r => String(r.id_x) === String(idX));
+  let bioObjNama = {};
+  if (row) { try { bioObjNama = JSON.parse(row.x_02 || '{}'); } catch (e) {} }
+  const nama = bioObjNama.nama || ('ID ' + idX);
+  if (!confirm(`Nonaktifkan Ganti User untuk:\n👤 ${nama}\n\nLanjutkan?`)) return;
+  try {
+    await simpanStatusGantiUser(idX, false);
+    showToast('✅ Ganti User dinonaktifkan untuk ' + nama);
+    await muatDaftarGantiUser();
+  } catch (e) {
+    alert('Gagal menonaktifkan Ganti User: ' + e.message);
+  }
+}
+
+async function nonaktifkanSemuaGantiUser() {
+  if (!_gantiUserAktifList.length) { showToast('Tidak ada Ganti User yang aktif.'); return; }
+  if (!confirm(`Nonaktifkan Ganti User untuk SEMUA (${_gantiUserAktifList.length}) peserta yang sedang aktif?`)) return;
+  const tbl = TABLE_DEFAULT;
+  document.getElementById('gantiUserLoading').style.display = 'flex';
+  let ok = 0, fail = 0;
+  for (const row of _gantiUserAktifList) {
+    try {
+      let bioObj = {};
+      try { bioObj = JSON.parse(row.x_02 || '{}'); } catch (e) {}
+      bioObj.logout = false;
+      const res = await fetch(`${getApiInsert()}?table=${tbl}&id_x=${row.id_x}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY },
+        body: JSON.stringify({ x_02: JSON.stringify(bioObj) })
+      });
+      const data = await res.json();
+      if (data.success) ok++; else fail++;
+    } catch (e) { fail++; }
+  }
+  showToast(`✅ ${ok} dinonaktifkan${fail ? `, ${fail} gagal` : ''}`);
+  await muatDaftarGantiUser();
+}
+
+/* ══════════════ SERVER CHIPS ══════════════ */
+function renderSrvChips() {
+  const wrap = document.getElementById('srvChips');
+  wrap.innerHTML = SERVERS.map((s, i) => `
+    <button class="srv-chip${i === activeSrvIdx ? ' active' : ''}"
+      onclick="switchServer(${i})">${i === activeSrvIdx ? '✓ ' : ''}${s.label}</button>
+  `).join('');
+}
+function switchServer(idx) {
+  if (idx === activeSrvIdx) return;
+  activeSrvIdx = idx;
+  renderSrvChips();
+  resetAll(true);
+  _gantiUserAktifList = [];
+  updateTabGantiUserCount(0);
+  if (_tabAktif === 'gantiUser') muatDaftarGantiUser();
+  loadPaketOptions();
+  showToast(`Server: ${SERVERS[idx].label}`);
+}
+
+/* ══════════════ UTIL ══════════════ */
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2400);
+}
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function extractFirstNameSlug(fullName) {
+  const trimmed = String(fullName || '').trim();
+  if (!trimmed) return '';
+  const firstWord = trimmed.split(/\s+/)[0];
+  return firstWord.toLowerCase().replace(/[^a-z]/g, '');
+}
+
+/* ══════════════ PASTE INPUT ══════════════ */
+function onPasteInputChange() {
+  const lines = document.getElementById('pasteInput').value
+    .split('\n').map(l => l.trim()).filter(l => l !== '');
+  const el = document.getElementById('pasteCount');
+  if (lines.length > 0) {
+    el.style.display = ''; el.textContent = `${lines.length} nama terdeteksi`;
+  } else {
+    el.style.display = 'none';
+  }
+  document.getElementById('btnGenerate').disabled = lines.length === 0;
+}
+
+/* ══════════════ API HELPERS ══════════════ */
+async function insertToken(token, tbl, paket) {
+  const res = await fetch(`${getApiInsert()}?table=${tbl}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY },
+    body: JSON.stringify({ x_01: token, x_20: paket })
+  });
+  return await res.json();
+}
+async function updateToken(idX, tokenFinal, tbl) {
+  const res = await fetch(`${getApiInsert()}?table=${tbl}&id_x=${idX}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY },
+    body: JSON.stringify({ x_01: tokenFinal })
+  });
+  return await res.json();
+}
+
+/* ══════════════ PROSES UTAMA ══════════════ */
+async function generateAndSave() {
+  const tbl = TABLE_DEFAULT;
+  if (!requirePaket()) return;
+  const paket = getSelectedPaket();
+
+  // Ambil angka setelah nama dari input user (1–4)
+  const digitInput = document.getElementById('digitInput').value;
+  const digitLen = Math.max(1, Math.min(4, parseInt(digitInput) || DEFAULT_DIGIT));
+
+  const names = document.getElementById('pasteInput').value
+    .split('\n').map(l => l.trim()).filter(l => l !== '');
+
+  if (names.length === 0) { alert('Tidak ada nama yang terbaca.'); return; }
+
+  document.getElementById('loadingArea').style.display = 'flex';
+  document.getElementById('btnGenerate').disabled = true;
+  document.getElementById('resultCard').style.display = 'none';
+
+  rows = names.map((nama, i) => {
+    const slug = extractFirstNameSlug(nama);
+    const tokenDasar = slug ? (slug + String(digitLen)) : '';
+    return { idx: i + 1, nama, token: tokenDasar, status: 'pending' };
+  });
+
+  let ok = 0, fail = 0;
+  const savedRows = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    document.getElementById('loadingLabel').textContent =
+      `Menyimpan ke server... (${i + 1}/${rows.length})`;
+
+    if (!row.token) { row.status = 'skip'; fail++; continue; }
+
+    try {
+      const ins = await insertToken(row.token, tbl, paket);
+      if (!ins.success) {
+        row.status = 'error';
+        fail++;
+        continue;
+      }
+      const idX = ins.id_x;
+      const tokenFinal = row.token + idX;
+
+      try {
+        const upd = await updateToken(idX, tokenFinal, tbl);
+        if (upd.success) {
+          row.token = tokenFinal;
+          row.status = 'saved';
+          ok++;
+          savedRows.push({ nama: row.nama, token: tokenFinal });
+        } else {
+          row.status = 'saved';
+          ok++;
+          savedRows.push({ nama: row.nama, token: row.token });
+        }
+      } catch {
+        row.status = 'saved';
+        ok++;
+        savedRows.push({ nama: row.nama, token: row.token });
+      }
+    } catch (e) {
+      row.status = 'error';
+      fail++;
+    }
+  }
+
+  resultTokens = savedRows;
+
+  renderResult();
+  document.getElementById('statTotal').textContent = rows.length;
+  document.getElementById('statSaved').textContent = ok;
+  document.getElementById('statFail').textContent = fail;
+  document.getElementById('resultCard').style.display = 'block';
+  document.getElementById('resultCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  showToast(`✅ ${ok} token tersimpan${fail ? `, ${fail} gagal` : ''}`);
+
+  document.getElementById('loadingArea').style.display = 'none';
+  document.getElementById('btnGenerate').disabled = false;
+}
+
+function renderResult() {
+  const body = document.getElementById('resultBody');
+  body.innerHTML = '';
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const tokenCell = row.token
+      ? `<span class="token-cell">${escHtml(row.token)}</span>`
+      : '<span style="color:var(--muted)">-</span>';
+    tr.innerHTML = `<td>${row.idx}</td><td>${escHtml(row.nama)}</td><td>${tokenCell}</td>`;
+    body.appendChild(tr);
+  }
+}
+
+/* ══════════════ COPY & DOWNLOAD ══════════════ */
+function copyResult() {
+  if (resultTokens.length === 0) { alert('Belum ada token.'); return; }
+  const text = resultTokens.map(r => r.token).join('\n');
+  navigator.clipboard.writeText(text)
+    .then(() => showToast(`📋 ${resultTokens.length} token dicopy`))
+    .catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); document.body.removeChild(ta);
+      showToast('📋 Token dicopy');
+    });
+}
+
+function downloadTxt() {
+  if (resultTokens.length === 0) { alert('Belum ada token.'); return; }
+  const text = resultTokens.map(r => r.token).join('\n');
+  const ts = new Date();
+  const stamp = `${ts.getFullYear()}${String(ts.getMonth()+1).padStart(2,'0')}${String(ts.getDate()).padStart(2,'0')}_${String(ts.getHours()).padStart(2,'0')}${String(ts.getMinutes()).padStart(2,'0')}`;
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `token_${stamp}.txt`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showToast('⬇️ File TXT diunduh');
+}
+
+/* ══════════════ RESET ══════════════ */
+function resetAll(silent) {
+  if (!silent && !confirm('Mulai ulang? Hasil yang belum dicopy/didownload akan hilang.')) return;
+  document.getElementById('pasteInput').value = '';
+  document.getElementById('pasteCount').style.display = 'none';
+  document.getElementById('digitInput').value = DEFAULT_DIGIT;
+  rows = []; resultTokens = [];
+  document.getElementById('resultCard').style.display = 'none';
+  document.getElementById('btnGenerate').disabled = true;
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ══════════════ PILIH PAKET — dari tabel alat_tes kolom x_01 (wajib), disimpan ke x_20 ══════════════ */
+let paketAll = [];      // semua paket dari alat_tes (sebelum difilter)
+let paketFiltered = []; // paket yang sedang tampil sesuai pencarian
+let paketHl = -1;       // index item yang di-highlight (navigasi keyboard)
+let paketStatusMsg = '⏳ Memuat daftar paket...';
+
+async function loadPaketOptions() {
+  const prev = getSelectedPaket();
+  paketAll = [];
+  setPaketLabel('', '⏳ Memuat daftar paket...');
+  paketStatusMsg = '⏳ Memuat daftar paket...';
+  renderPaketList();
+  try {
+    const res  = await fetch(`${getApiBase()}?table=alat_tes`, { headers: { 'X-Custom-Auth': AUTH_KEY } });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal mengambil data alat_tes.');
+    const list = data.data || data.rows || [];
+    paketAll = [...new Set(list.map(r => String(r.x_01 ?? '').trim()).filter(v => v !== ''))];
+    paketStatusMsg = paketAll.length ? '' : 'Tidak ada paket di tabel alat_tes.';
+    setPaketValue(prev && paketAll.includes(prev) ? prev : '');
+  } catch (e) {
+    paketAll = [];
+    paketStatusMsg = `⚠ Gagal memuat paket (${e.message}) — klik ↻`;
+    setPaketLabel('', '⚠ Gagal memuat paket — klik ↻');
+  }
+  renderPaketList();
+}
+
+function setPaketLabel(value, placeholder) {
+  const lbl = document.getElementById('paketBtnLabel');
+  if (!lbl) return;
+  lbl.textContent = value || placeholder || '— Pilih Paket —';
+  lbl.classList.toggle('ph', !value);
+}
+
+function setPaketValue(value) {
+  document.getElementById('paketSelect').value = value || '';
+  setPaketLabel(value);
+  if (value) document.getElementById('paketDD').classList.remove('invalid');
+}
+
+// Render daftar: hanya paket yang mengandung kata di kotak pencarian (tidak peka huruf besar/kecil)
+function renderPaketList() {
+  const listEl = document.getElementById('paketList');
+  if (!listEl) return;
+  const qRaw = (document.getElementById('paketSearch')?.value || '').trim();
+  const q = qRaw.toLowerCase();
+  paketFiltered = q ? paketAll.filter(p => p.toLowerCase().includes(q)) : paketAll.slice();
+  if (paketHl >= paketFiltered.length) paketHl = paketFiltered.length - 1;
+
+  if (paketStatusMsg) { listEl.innerHTML = `<div class="paket-dd-empty">${escHtml(paketStatusMsg)}</div>`; return; }
+  if (paketFiltered.length === 0) {
+    listEl.innerHTML = `<div class="paket-dd-empty">Tidak ada paket yang mengandung "${escHtml(qRaw)}"</div>`;
+    return;
+  }
+  const cur = getSelectedPaket();
+  const hlText = p => {
+    if (!q) return escHtml(p);
+    const i = p.toLowerCase().indexOf(q);
+    return escHtml(p.slice(0, i)) + '<mark>' + escHtml(p.slice(i, i + q.length)) + '</mark>' + escHtml(p.slice(i + q.length));
+  };
+  listEl.innerHTML =
+    (q ? `<div class="paket-dd-count">${paketFiltered.length} hasil</div>` : '') +
+    paketFiltered.map((p, i) =>
+      `<div class="paket-dd-item${p === cur ? ' sel' : ''}${i === paketHl ? ' hl' : ''}" data-i="${i}" onmousedown="event.preventDefault(); pilihPaket(${i})">${hlText(p)}</div>`
+    ).join('');
+}
+
+function filterPaketOptions() {
+  paketHl = 0;
+  renderPaketList();
+}
+
+function pilihPaket(i) {
+  const p = paketFiltered[i];
+  if (p === undefined) return;
+  setPaketValue(p);
+  closePaketDD();
+}
+
+function togglePaketDD() {
+  const dd = document.getElementById('paketDD');
+  if (dd.classList.contains('open')) { closePaketDD(); return; }
+  dd.classList.add('open');
+  const s = document.getElementById('paketSearch');
+  s.value = '';
+  paketHl = -1;
+  renderPaketList();
+  // scroll ke item yang sedang terpilih
+  const selEl = document.querySelector('#paketList .paket-dd-item.sel');
+  if (selEl) selEl.scrollIntoView({ block: 'nearest' });
+  setTimeout(() => s.focus(), 0);
+}
+
+function closePaketDD() {
+  document.getElementById('paketDD').classList.remove('open');
+}
+
+function paketSearchKey(e) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    if (!paketFiltered.length) return;
+    paketHl = e.key === 'ArrowDown'
+      ? Math.min(paketHl + 1, paketFiltered.length - 1)
+      : Math.max(paketHl - 1, 0);
+    renderPaketList();
+    const el = document.querySelector('#paketList .paket-dd-item.hl');
+    if (el) el.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (paketHl >= 0) pilihPaket(paketHl);
+    else if (paketFiltered.length === 1) pilihPaket(0);
+  } else if (e.key === 'Escape') {
+    closePaketDD();
+    document.getElementById('paketBtn').focus();
+  }
+}
+
+// Klik di luar dropdown -> tutup
+document.addEventListener('click', e => {
+  const dd = document.getElementById('paketDD');
+  if (dd && !dd.contains(e.target)) closePaketDD();
+});
+
+function getSelectedPaket() {
+  const el = document.getElementById('paketSelect');
+  return el ? el.value.trim() : '';
+}
+
+function requirePaket() {
+  if (getSelectedPaket()) return true;
+  alert('Pilih Paket wajib diisi terlebih dahulu.');
+  const dd = document.getElementById('paketDD');
+  dd.classList.add('invalid');
+  dd.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return false;
+}
+
+/* ══════════════ INIT ══════════════ */
+renderSrvChips();
+
+(function initSession() {
+  const s = loadSession();
+  if (s) {
+    loggedInUser = s.user;
+    showApp();
+  } else {
+    document.getElementById('loginScreen').style.display = 'flex';
+  }
+})();
+</script>
+</body>
+</html>
