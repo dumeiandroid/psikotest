@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Portal Hasil &amp; Koreksi Tes – Lidan Psikologi</title>
+<script src="auth.js"></script>
+<style>
+  :root{
+    --bg:#0a0a0a; --surface:#141414; --surface2:#1c1c1c; --line:#2a2a2a;
+    --text:#f5f5f5; --muted:#8a8a8a; --accent:#3b9eff; --accent2:#7cc0ff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+  ::selection{background:var(--accent);color:#000}
+
+  /* ── HEADER ── */
+  .hero{background:radial-gradient(1200px 380px at 85% -10%,rgba(59,158,255,.18),transparent 60%),#000;
+    border-bottom:1px solid var(--line);padding:46px 20px 84px}
+  .hero-in{max-width:1080px;margin:0 auto}
+  .brand{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+  .brand-logo{width:42px;height:42px;border-radius:11px;background:#fff;color:#000;display:flex;align-items:center;justify-content:center;font-size:21px}
+  .brand-name{font-size:12.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#fff}
+  .brand-name small{display:block;font-weight:500;letter-spacing:.02em;text-transform:none;color:var(--muted);font-size:12px;margin-top:2px}
+  .hero h1{font-size:32px;font-weight:800;letter-spacing:-.02em;margin-bottom:10px;color:#fff}
+  .hero p{font-size:15px;color:#a3a3a3;max-width:560px;line-height:1.6}
+
+  /* ── PANEL PENGATURAN (dipakai auth.js: #laSlot) ── */
+  .wrap{max-width:1080px;margin:-46px auto 0;padding:0 20px 48px}
+  #laSlot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);
+    border-radius:14px;padding:14px 18px;box-shadow:0 12px 40px rgba(0,0,0,.6);margin-bottom:28px}
+  #laSlot label{font-size:13px;font-weight:700;color:#e5e5e5;white-space:nowrap}
+  #laSlot input.la-tbl-input{padding:9px 13px;border:1.5px solid #333;border-radius:9px;font-size:13.5px;color:#fff;background:#0a0a0a;outline:none;transition:border-color .15s}
+  #laSlot input.la-tbl-input:focus{border-color:var(--accent)}
+  .slot-hint{font-size:12px;color:var(--muted)}
+  #laSlot .la-user{background:#0a0a0a;border-color:#333;color:#a3a3a3}
+  #laSlot .la-user b{color:#fff}
+  #laSlot .la-user button{background:#1c1c1c;border-color:#3a3a3a;color:#d4d4d4}
+  #laSlot .la-user button:hover{background:#3b1212;border-color:#7f1d1d;color:#fca5a5}
+
+  /* ── TOOLBAR DAFTAR ── */
+  .list-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+  .list-head h2{font-size:15px;font-weight:700;color:#fff;letter-spacing:.02em}
+  .list-head h2 span{font-weight:500;color:var(--muted);margin-left:6px;font-size:13px}
+  .filter{padding:9px 16px;border:1.5px solid #333;border-radius:99px;font-size:13.5px;color:#fff;outline:none;background:var(--surface);min-width:230px;transition:border-color .15s}
+  .filter::placeholder{color:#6b6b6b}
+  .filter:focus{border-color:var(--accent)}
+
+  /* ── KARTU ── */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+  .tile{display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:20px;
+    text-decoration:none;color:inherit;position:relative;overflow:hidden;transition:transform .15s,box-shadow .15s,border-color .15s,background .15s}
+  .tile::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent),transparent);opacity:0;transition:opacity .15s}
+  .tile:hover{transform:translateY(-3px);border-color:#444;background:var(--surface2);box-shadow:0 14px 34px rgba(0,0,0,.7)}
+  .tile:hover::before{opacity:1}
+  .tile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .t-top{display:flex;align-items:center;justify-content:space-between}
+  .t-icon{width:44px;height:44px;border-radius:12px;background:#0a0a0a;border:1px solid #2e2e2e;display:flex;align-items:center;justify-content:center;font-size:22px}
+  .t-arrow{font-size:18px;color:#555;transition:color .15s,transform .15s}
+  .tile:hover .t-arrow{color:var(--accent2);transform:translate(2px,-2px)}
+  .t-title{font-size:16px;font-weight:700;color:#fff;line-height:1.3}
+  .t-desc{font-size:13px;color:#9a9a9a;line-height:1.55;flex:1}
+  .t-url{font:12px Consolas,"Courier New",monospace;color:#6b6b6b;border-top:1px dashed #2f2f2f;padding-top:10px}
+  .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:48px 0;font-size:14px}
+
+  footer{text-align:center;color:#555;font-size:12px;padding:8px 0 28px}
+  @media(max-width:560px){.hero h1{font-size:25px}.filter{width:100%}}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-in">
+    <div class="brand">
+      <div class="brand-logo">🧠</div>
+      <div class="brand-name">Lidan Psikologi<small>PT Lidan Indah Abadi</small></div>
+    </div>
+    <h1>Portal Hasil &amp; Koreksi Tes</h1>
+    <p>Pilih alat yang ingin dibuka. Setiap halaman terbuka di tab baru dan memakai login serta nama tabel yang sama.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- auth.js menyisipkan field "Tabel" dan chip user/logout ke sini -->
+  <div id="laSlot"><span class="slot-hint">Nama tabel ini dipakai bersama oleh semua halaman di bawah.</span></div>
+
+  <div class="list-head">
+    <h2>Daftar Halaman <span id="count"></span></h2>
+    <input type="search" class="filter" id="filter" placeholder="🔍 Cari halaman..." autocomplete="off">
+  </div>
+
+  <div class="grid" id="grid"></div>
+</main>
+
+<footer>© Lidan Psikologi</footer>
+
+<!-- ════════════════════════════════════════════════════════════
+     DAFTAR HALAMAN (JSON) — tambah / kurangi cukup di sini.
+     Field: label (wajib), url (wajib), desc (opsional), icon (opsional, emoji)
+     Hati-hati: JSON tidak boleh ada koma di item terakhir.
+     ════════════════════════════════════════════════════════════ -->
+<script type="application/json" id="pages-data">
+[
+  { "label": "Koreksi Tes Manual", "url": "koreksi-tes-manual.html", "icon": "✍️", "desc": "Koreksi jawaban tes secara manual." },
+  { "label": "IST",                "url": "ist_multi.html",          "icon": "🧩", "desc": "Lembar jawaban Intelligenz Struktur Test, skor RW/SW, grafik dan IQ." },
+  { "label": "CFIT",               "url": "cfit_multi.html",         "icon": "🔷", "desc": "Culture Fair Intelligence Test, skala 3A dan 3B." },
+  { "label": "EPPS",               "url": "epps_multi.html",         "icon": "📊", "desc": "Edward's Personal Preference Schedule." },
+  { "label": "PAPI Kostick",       "url": "papi_multi.html",         "icon": "🎯", "desc": "Lembar jawaban, profil PAPI, dan interpretasi 20 skala." },
+  { "label": "Kreplin",            "url": "kreplin_multi.html",      "icon": "🧮", "desc": "Kurva kerja, distribusi kesalahan, dan interpretasi otomatis." },
+  { "label": "RMIB",               "url": "rmib_multi.html",         "icon": "🧭", "desc": "Rangkuman minat kerja beserta total dan peringkat." },
+  { "label": "TKD Subtes III",     "url": "tkd3_multi.html",         "icon": "📝", "desc": "Tes Kemampuan Differensial, analogi nomor 1–40." },
+  { "label": "TKD Subtes VI",      "url": "tkd6_multi.html",         "icon": "🔢", "desc": "Tes Kemampuan Differensial, deret angka nomor 1–30." }
+]
+</script>
+
+<script>
+(function () {
+  var pages = [];
+  try { pages = JSON.parse(document.getElementById('pages-data').textContent); }
+  catch (e) { console.error('JSON daftar halaman tidak valid:', e); }
+
+  var grid = document.getElementById('grid');
+  var countEl = document.getElementById('count');
+  var filterEl = document.getElementById('filter');
+
+  function render(q) {
+    q = (q || '').trim().toLowerCase();
+    grid.innerHTML = '';
+    var shown = pages.filter(function (p) {
+      return !q || [p.label, p.desc, p.url].join(' ').toLowerCase().indexOf(q) !== -1;
+    });
+    shown.forEach(function (p) {
+      var a = document.createElement('a');
+      a.className = 'tile';
+      a.href = p.url;
+      a.target = '_blank';
+      a.rel = 'opener'; // sengaja: tab baru mewarisi sesi login (sessionStorage) bila "Ingat saya" tidak dicentang
+      var top = document.createElement('div'); top.className = 't-top';
+      var ic = document.createElement('div'); ic.className = 't-icon'; ic.textContent = p.icon || '📄';
+      var ar = document.createElement('div'); ar.className = 't-arrow'; ar.textContent = '↗';
+      top.append(ic, ar);
+      var tt = document.createElement('div'); tt.className = 't-title'; tt.textContent = p.label;
+      var ds = document.createElement('div'); ds.className = 't-desc'; ds.textContent = p.desc || '';
+      var ur = document.createElement('div'); ur.className = 't-url'; ur.textContent = p.url;
+      a.append(top, tt, ds, ur);
+      grid.appendChild(a);
+    });
+    if (!shown.length) {
+      var em = document.createElement('div'); em.className = 'empty';
+      em.textContent = pages.length ? 'Tidak ada halaman yang cocok.' : 'Belum ada halaman.';
+      grid.appendChild(em);
+    }
+    countEl.textContent = '(' + shown.length + (q ? ' dari ' + pages.length : '') + ')';
+  }
+
+  filterEl.addEventListener('input', function () { render(filterEl.value); });
+  render('');
+})();
+</script>
+</body>
+</html>

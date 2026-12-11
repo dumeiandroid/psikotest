@@ -1,0 +1,1291 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Edward's Personal Preference Schedule</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Times New Roman', Times, serif;
+    background: #f0f0eb;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    gap: 14px;
+  }
+
+  /* ── SEARCH PANEL ── */
+  .search-panel {
+    width: 1020px;
+    background: #fff;
+    border: 2px solid #1a6ab5;
+    border-radius: 10px;
+    padding: 14px 20px;
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    box-shadow: 0 2px 12px rgba(26,106,181,0.10);
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .search-panel label { font-weight: 700; font-size: 13px; white-space: nowrap; color: #0d2a4a; }
+  .search-panel input {
+    flex: 1; min-width: 160px;
+    padding: 9px 13px;
+    border: 2px solid #b0c8e8; border-radius: 8px;
+    font-size: 14px; font-family: inherit; color: #0d2a4a;
+    outline: none; background: #f5f8fc; transition: border 0.2s;
+  }
+  .search-panel input:focus { border-color: #1a6ab5; background: #fff; }
+  .btn {
+    padding: 9px 22px; border: none; border-radius: 8px;
+    font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; transition: all 0.2s;
+  }
+  .btn-primary { background: #1a6ab5; color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: #1354a0; }
+  .btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-reset { background: #e2e8f0; color: #475569; }
+  .btn-reset:hover { background: #cbd5e1; }
+  .spinner {
+    display: inline-block; width: 14px; height: 14px;
+    border: 2.5px solid rgba(255,255,255,0.3); border-top-color: #fff;
+    border-radius: 50%; animation: spin 0.7s linear infinite;
+    vertical-align: middle; margin-right: 4px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .err-box {
+    width: 1020px;
+    background: #fef2f2; border: 1.5px solid #fca5a5;
+    border-radius: 8px; padding: 10px 16px;
+    color: #dc2626; font-size: 13px; font-weight: 600;
+    font-family: 'Segoe UI', sans-serif;
+    display: none;
+  }
+  .err-box.show { display: block; }
+
+  /* ── PAGE ── */
+  .page {
+    background: #fff;
+    width: 1020px;
+    padding: 16px 16px 16px 16px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.18);
+    border: 1px solid #bbb;
+  }
+
+  .title {
+    text-align: center;
+    font-size: 15px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+
+  /* HEADER */
+  .header-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+    margin-bottom: 10px;
+    font-size: 10px;
+  }
+  .header-row {
+    display: flex;
+    align-items: flex-end;
+    margin-bottom: 3px;
+    gap: 3px;
+  }
+  .header-row label {
+    white-space: nowrap;
+    font-weight: bold;
+    font-size: 10px;
+  }
+  .header-line {
+    border-bottom: 1px solid #333;
+    flex: 1;
+    height: 14px;
+  }
+  .header-filled {
+    border-bottom: 1px solid #333;
+    flex: 1;
+    height: 14px;
+    font-weight: bold;
+    font-size: 10.5px;
+    color: #111;
+    padding-bottom: 1px;
+    display: inline-flex;
+    align-items: flex-end;
+  }
+
+  /* BLOCK */
+  .block { margin-bottom: 5px; }
+
+  .epps-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .epps-table td, .epps-table th {
+    border: 1px solid #333;
+    text-align: center;
+    font-size: 9px;
+    padding: 1px 0;
+    height: 17px;
+  }
+
+  .epps-table col.num-col {
+    width: calc((100% - 148px) / 15);
+  }
+  .epps-table col.exam-col {
+    width: 148px;
+  }
+
+  .num-cell {
+    font-size: 9px;
+    line-height: 1.3;
+  }
+  .num-cell sup {
+    font-size: 6.5px;
+    font-weight: bold;
+  }
+
+  /* Examiner header row */
+  .exam-hdr {
+    font-size: 8px;
+    font-weight: bold;
+    border-left: 2px solid #444 !important;
+    padding: 0;
+  }
+
+  .exam-hdr-inner {
+    display: grid;
+    grid-template-columns: 1.5fr 2fr 1fr 1fr 1fr 1fr 1fr;
+    height: 100%;
+  }
+  .exam-hdr-inner span {
+    border-right: 1px solid #333;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    font-weight: bold;
+    padding: 1px 0;
+  }
+  .exam-hdr-inner span:last-child { border-right: none; }
+
+  /* Examiner data cell */
+  .exam-data {
+    border-left: 2px solid #444 !important;
+    padding: 0;
+  }
+  .exam-data-inner {
+    display: grid;
+    grid-template-columns: 1.5fr 2fr 1fr 1fr 1fr 1fr 1fr;
+    height: 100%;
+    min-height: 17px;
+  }
+  .exam-data-inner span {
+    border-right: 1px solid #aaa;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8.5px;
+    padding: 1px 0;
+  }
+  .exam-data-inner span:last-child { border-right: none; }
+  .exam-data-inner span.lbl {
+    font-weight: bold;
+    justify-content: flex-start;
+    padding-left: 2px;
+    font-size: 8.5px;
+  }
+  .exam-data-inner span.desc-lbl {
+    font-weight: normal;
+    font-size: 7px;
+    color: #444;
+    justify-content: flex-start;
+    padding-left: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kat-val {
+    font-weight: 900 !important;
+    cursor: pointer;
+    border-radius: 2px;
+    transition: background 0.15s;
+  }
+  .kat-val:hover { background: rgba(0,0,0,0.08); }
+
+  /* ── POPUP MODAL ── */
+  #needPopup {
+    display: none;
+    position: fixed;
+    z-index: 9999;
+    inset: 0;
+    background: rgba(0,0,0,0.35);
+    align-items: center;
+    justify-content: center;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  #needPopup.show { display: flex; }
+  .popup-box {
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.22);
+    width: 420px;
+    max-width: 95vw;
+    overflow: hidden;
+    animation: popIn 0.18s ease;
+  }
+  @keyframes popIn {
+    from { transform: scale(0.88); opacity: 0; }
+    to   { transform: scale(1);    opacity: 1; }
+  }
+  .popup-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px 12px;
+    border-bottom: 1px solid #e5e7eb;
+  }
+  .popup-symbol {
+    font-size: 22px;
+    font-weight: 900;
+    line-height: 1;
+  }
+  .popup-title {
+    flex: 1;
+  }
+  .popup-need-name {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0d2a4a;
+  }
+  .popup-need-desc {
+    font-size: 11px;
+    color: #64748b;
+    margin-top: 1px;
+  }
+  .popup-badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+  }
+  .popup-close {
+    background: none;
+    border: none;
+    font-size: 18px;
+    cursor: pointer;
+    color: #94a3b8;
+    line-height: 1;
+    padding: 0 2px;
+  }
+  .popup-close:hover { color: #334155; }
+  .popup-body {
+    padding: 16px 18px 18px;
+  }
+  .popup-score-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 13px;
+    flex-wrap: wrap;
+  }
+  .popup-score-chip {
+    background: #f1f5f9;
+    border-radius: 8px;
+    padding: 5px 12px;
+    text-align: center;
+    min-width: 52px;
+  }
+  .popup-score-chip .chip-val {
+    font-size: 16px;
+    font-weight: 900;
+    color: #0d2a4a;
+    line-height: 1.1;
+  }
+  .popup-score-chip .chip-lbl {
+    font-size: 9px;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .popup-desc-text {
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: #1e293b;
+    background: #f8fafc;
+    border-left: 4px solid #ccc;
+    border-radius: 0 8px 8px 0;
+    padding: 10px 14px;
+  }
+
+  .empty-hdr {
+    border: none !important;
+  }
+
+  /* Checkbox row */
+  .cb-cell {
+    border: 1px solid #333;
+    height: 18px;
+    text-align: center;
+    vertical-align: middle;
+  }
+  .cb-cell input[type="checkbox"] {
+    width: 11px;
+    height: 11px;
+    margin: 0;
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  /* Cons cell */
+  .cons-cell {
+    border: 1px solid #333;
+    border-left: 2px solid #444 !important;
+    height: 18px;
+    text-align: center;
+    vertical-align: middle;
+    font-size: 7.5px;
+    font-weight: bold;
+    padding: 0 1px;
+  }
+  .cons-box {
+    display: inline-block;
+    width: 18px;
+    height: 11px;
+    border: 1px solid #333;
+    vertical-align: middle;
+    margin-left: 1px;
+  }
+
+  /* Scored cells */
+  .ans-A     { color: #1a6ab5; font-weight: 900; }
+  .ans-B     { color: #dc2626; font-weight: 900; }
+  .line-red  { background: #ffe0e0; }
+  .line-blue { background: #ddeeff; }
+
+  /* Score display in examiner cols */
+  .score-val {
+    font-weight: 900; font-size: 9px; color: #111;
+  }
+  /* Cons checkbox checked style */
+  .cons-checked { background: #ffd700; }
+
+  /* Cons score box filled */
+  .cons-score {
+    font-weight: 900; font-size: 10px;
+  }
+
+  @media print {
+    body { background: white; padding: 0; gap: 0; }
+    .search-panel, .err-box, .tab-bar { display: none !important; }
+    .page { box-shadow: none; border: none; width: 100%; }
+    .tab-panel { display: block !important; }
+  }
+
+  /* ── TAB BAR ── */
+  .tab-bar {
+    width: 1020px;
+    display: flex;
+    gap: 0;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .tab-btn {
+    padding: 10px 28px;
+    border: 2px solid #b0c8e8;
+    border-bottom: none;
+    background: #e8f0fa;
+    color: #4a6080;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 10px 10px 0 0;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tab-btn:hover { background: #d4e4f7; }
+  .tab-btn.active {
+    background: #fff;
+    color: #1a6ab5;
+    border-color: #1a6ab5;
+    border-bottom: 2px solid #fff;
+    margin-bottom: -2px;
+    z-index: 1;
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  /* ── INTERPRETASI PANEL ── */
+  .interp-panel {
+    width: 1020px;
+    background: #fff;
+    border: 2px solid #1a6ab5;
+    border-radius: 0 10px 10px 10px;
+    padding: 20px 22px 24px;
+    box-shadow: 0 2px 12px rgba(26,106,181,0.10);
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .interp-empty {
+    text-align: center;
+    color: #94a3b8;
+    font-size: 13px;
+    padding: 40px 0;
+  }
+  .interp-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .interp-title {
+    font-size: 15px;
+    font-weight: 800;
+    color: #0d2a4a;
+  }
+  .interp-subtitle {
+    font-size: 11px;
+    color: #64748b;
+    margin-top: 2px;
+  }
+  .interp-legend {
+    display: flex;
+    gap: 12px;
+    font-size: 11px;
+    color: #475569;
+    align-items: center;
+  }
+  .legend-dot {
+    font-weight: 900;
+    font-size: 13px;
+    margin-right: 2px;
+  }
+  .interp-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 12px;
+  }
+  .interp-card {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    transition: box-shadow 0.15s;
+  }
+  .interp-card:hover { box-shadow: 0 3px 12px rgba(0,0,0,0.10); }
+  .interp-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px 8px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .icard-symbol {
+    font-size: 16px;
+    font-weight: 900;
+    line-height: 1;
+    min-width: 18px;
+    text-align: center;
+  }
+  .icard-name {
+    font-size: 13px;
+    font-weight: 800;
+    color: #0d2a4a;
+    flex: 1;
+  }
+  .icard-desc-lbl {
+    font-size: 10px;
+    color: #64748b;
+  }
+  .icard-badge {
+    display: inline-block;
+    padding: 1px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+  }
+  .icard-scores {
+    display: flex;
+    gap: 0;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .icard-score-item {
+    flex: 1;
+    text-align: center;
+    padding: 5px 0;
+    border-right: 1px solid #f1f5f9;
+  }
+  .icard-score-item:last-child { border-right: none; }
+  .icard-score-val {
+    font-size: 13px;
+    font-weight: 900;
+    color: #0d2a4a;
+    line-height: 1.1;
+  }
+  .icard-score-lbl {
+    font-size: 8px;
+    color: #94a3b8;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+  .icard-text {
+    font-size: 11px;
+    line-height: 1.6;
+    color: #334155;
+    padding: 10px 12px;
+    border-left: 3px solid #ccc;
+    margin: 10px 10px 10px 10px;
+    background: #f8fafc;
+    border-radius: 0 6px 6px 0;
+  }
+
+
+  /* ── SERVER SWITCHER ── */
+  .srv-switcher {
+    display: flex; align-items: center; gap: 8px;
+    font-family: 'Segoe UI', sans-serif;
+  }
+  .srv-switcher-label { font-size: 11px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.6px; }
+  .srv-chip {
+    background: #f5f8fc; border: 1.5px solid #b0c8e8; color: #64748b;
+    border-radius: 20px; padding: 4px 14px; font-size: 12px; font-weight: 700;
+    cursor: pointer; transition: all 0.2s; font-family: 'Segoe UI', sans-serif;
+  }
+  .srv-chip:hover { border-color: #1a6ab5; color: #1a6ab5; }
+  .srv-chip.active { background: #1a6ab5; border-color: #1a6ab5; color: #fff; }
+  @media print {
+    .srv-switcher { display: none !important; }
+  }
+</style>
+<script src="auth.js"></script>
+</head>
+<body>
+
+<!-- SERVER SWITCHER -->
+<div class="srv-switcher" id="srvSwitcher">
+  <span class="srv-switcher-label">Server:</span>
+</div>
+
+<!-- SEARCH PANEL -->
+<div class="search-panel">
+  <label>🔎 ID Peserta:</label>
+  <input type="text" id="inputId" placeholder="Masukkan id_x peserta..."
+    autocomplete="off" onkeydown="if(event.key==='Enter') cariData()">
+  <button class="btn btn-primary" id="btnCari" onclick="cariData()">Cari</button>
+  <button class="btn btn-reset" onclick="resetAll()">Reset</button>
+</div>
+
+<div class="err-box" id="errBox"></div>
+
+<!-- TAB BAR -->
+<div class="tab-bar">
+  <button class="tab-btn active" id="tabBtnLembar" onclick="switchTab('lembar')">📋 Lembar Jawab</button>
+  <button class="tab-btn" id="tabBtnInterp" onclick="switchTab('interp')">📊 Interpretasi</button>
+</div>
+
+<!-- TAB: LEMBAR JAWAB -->
+<div class="tab-panel active" id="tabLembar">
+<div class="page">
+
+  <div class="title">Edward's Personal Preference Schedule</div>
+
+  <div class="header-cols">
+    <div>
+      <div class="header-row">
+        <label>Nama</label>
+        <span class="header-filled" id="hNama"></span>
+        <label style="margin-left:8px;">NIP.</label>
+        <div class="header-line" style="flex:0.6"></div>
+      </div>
+      <div class="header-row">
+        <label>Tempat, Tanggal lahir</label>
+        <div class="header-line"></div>
+      </div>
+      <div class="header-row">
+        <label>Pekerjaan/Jabatan</label>
+        <div class="header-line"></div>
+      </div>
+    </div>
+    <div>
+      <div class="header-row">
+        <label>Nomor</label>
+        <span class="header-filled" id="hNomor"></span>
+        <label style="margin-left:8px;">Tanggal</label>
+        <div class="header-line"></div>
+      </div>
+      <div class="header-row">
+        <label>Pendidikan akhir</label>
+        <span class="header-filled" id="hPendidikan"></span>
+      </div>
+      <div class="header-row">
+        <label>Suku bangsa</label>
+        <div class="header-line"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="gridArea"></div>
+
+</div>
+</div>
+
+<!-- TAB: INTERPRETASI -->
+<div class="tab-panel" id="tabInterp">
+<div class="interp-panel">
+  <div id="interpContent">
+    <div class="interp-empty">⚠ Belum ada data. Silakan cari peserta terlebih dahulu.</div>
+  </div>
+</div>
+</div>
+
+<script>
+// ─── API CONFIG ───────────────────────────────────────────────
+// ─── localStorage helpers ──
+const sg = k=>{try{return localStorage.getItem(k);}catch(e){return null;}};
+const ss = (k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
+
+// ─── SERVER LIST — sama seperti viewer lain ──
+const SERVERS = [
+  { label: 'Lidan',     domain: 'lidan-co-id.pages.dev' },
+  { label: 'Tabi',      domain: 'tabi.my.id'             },
+  { label: 'Mobeli',    domain: 'mobeli.my.id'           },
+  { label: 'TalentMap', domain: 'talentmap.my.id'        },
+];
+const API_PATH = '/api/contacts_filter_dinamis7';
+
+let activeServerIdx = parseInt(sg('eppsServerIdx')||'0');
+if(!(activeServerIdx >= 0 && activeServerIdx < SERVERS.length)) activeServerIdx = 0;
+
+function apiUrl(){
+  return `https://${SERVERS[activeServerIdx].domain}${API_PATH}`;
+}
+
+function renderServerSwitcher(){
+  const el = document.getElementById('srvSwitcher');
+  const label = el.querySelector('.srv-switcher-label');
+  el.innerHTML = '';
+  el.appendChild(label);
+  SERVERS.forEach((s,i)=>{
+    const btn = document.createElement('button');
+    btn.className = 'srv-chip' + (i===activeServerIdx?' active':'');
+    btn.textContent = String(i+1);
+    btn.title = `${s.label} — https://${s.domain}`;
+    btn.onclick = () => switchServer(i);
+    el.appendChild(btn);
+  });
+}
+function switchServer(idx){
+  if(idx === activeServerIdx) return;
+  activeServerIdx = idx;
+  ss('eppsServerIdx', idx);
+  renderServerSwitcher();
+  resetAll();
+}
+renderServerSwitcher();
+
+const AUTH  = 'admin';
+
+// ─── STATE ────────────────────────────────────────────────────
+let letters = new Array(226).fill('');
+
+const needGroups = [
+  ['Ach','Def','Ord','Exh','Aut'],
+  ['Aff','Int','Suc','Dom','Aba'],
+  ['Nur','Chg','End','Het','Agg'],
+];
+
+// Deskripsi singkat per need
+const needDesc = {
+  Ach: 'Berprestasi',
+  Def: 'Patuh/Taat',
+  Ord: 'Keteraturan',
+  Exh: 'Pamer Diri',
+  Aut: 'Otonomi',
+  Aff: 'Afiliasi',
+  Int: 'Intraosepsi',
+  Suc: 'Minta Bantuan',
+  Dom: 'Dominasi',
+  Aba: 'Merendah Diri',
+  Nur: 'Merawat',
+  Chg: 'Perubahan',
+  End: 'Ketekunan',
+  Het: 'Heteroseksual',
+  Agg: 'Agresi',
+};
+
+// Penjelasan kalimat per need × kategori (Tinggi / Sedang / Rendah)
+const needExplain = {
+  Ach: {
+    T: 'Individu ini memiliki dorongan berprestasi yang sangat kuat. Ia cenderung menetapkan target tinggi, bekerja keras secara konsisten, dan merasa puas ketika berhasil melampaui standar yang ditetapkan. Kompetisi dan tantangan justru memotivasi dirinya.',
+    S: 'Individu ini memiliki dorongan berprestasi yang cukup. Ia dapat bekerja dengan baik namun tidak selalu terdorong untuk melampaui ekspektasi. Motivasi berprestasi muncul bergantung pada situasi dan relevansi tugas bagi dirinya.',
+    R: 'Individu ini kurang terdorong oleh kebutuhan untuk berprestasi. Ia cenderung puas dengan hasil yang "cukup" dan tidak merasa perlu bersaing atau melampaui standar yang ada.',
+  },
+  Def: {
+    T: 'Individu ini sangat patuh dan taat terhadap otoritas. Ia cenderung mengikuti aturan dengan disiplin tinggi, menghargai hierarki, dan nyaman berada dalam sistem yang terstruktur. Kesetiaan kepada atasan atau institusi menjadi nilai penting baginya.',
+    S: 'Individu ini cukup kooperatif terhadap aturan dan otoritas. Ia dapat mengikuti arahan dengan baik namun juga mampu bersikap kritis bila diperlukan. Kepatuhan bukan sesuatu yang mutlak baginya.',
+    R: 'Individu ini memiliki kecenderungan rendah untuk patuh atau tunduk pada otoritas. Ia lebih suka bertindak berdasarkan penilaian sendiri dan cenderung mempertanyakan aturan yang dianggap tidak relevan.',
+  },
+  Ord: {
+    T: 'Individu ini sangat mementingkan keteraturan, kebersihan, dan sistem yang rapi. Ia menyukai pekerjaan yang terstruktur, jadwal yang terencana, dan lingkungan yang tertib. Ketidakrapian atau ketidakpastian dapat membuatnya tidak nyaman.',
+    S: 'Individu ini cukup menghargai keteraturan dalam kehidupan sehari-hari. Ia dapat bekerja dalam kondisi yang tidak selalu sempurna namun tetap berusaha menjaga kerapian dan sistem kerja yang baik.',
+    R: 'Individu ini kurang memperhatikan keteraturan dan struktur. Ia lebih fleksibel terhadap perubahan situasi dan tidak terlalu terganggu oleh kondisi yang tidak terorganisir dengan baik.',
+  },
+  Exh: {
+    T: 'Individu ini memiliki kebutuhan tinggi untuk menjadi pusat perhatian dan menampilkan diri. Ia menikmati situasi di mana ia dapat berbicara, tampil, dan mendapat pengakuan dari lingkungan sosialnya.',
+    S: 'Individu ini sesekali menikmati perhatian dari lingkungan, namun tidak selalu mencarinya. Ia dapat tampil di depan umum bila diperlukan tanpa terlalu menggantungkan diri pada pengakuan orang lain.',
+    R: 'Individu ini cenderung tidak suka menjadi pusat perhatian. Ia lebih memilih berperan di belakang layar dan merasa tidak nyaman bila terlalu disorot atau harus menampilkan diri secara berlebihan.',
+  },
+  Aut: {
+    T: 'Individu ini sangat menghargai kebebasan dan otonomi. Ia ingin bekerja dan membuat keputusan secara mandiri, enggan diatur secara berlebihan, dan cenderung menolak campur tangan pihak lain dalam urusannya.',
+    S: 'Individu ini menghargai kemandirian namun masih dapat bekerja dalam tim atau di bawah bimbingan. Ia cukup fleksibel antara bekerja mandiri dan berkolaborasi.',
+    R: 'Individu ini tidak terlalu mementingkan otonomi dan lebih nyaman bekerja dalam lingkungan yang memberikan arahan dan struktur yang jelas.',
+  },
+  Aff: {
+    T: 'Individu ini memiliki kebutuhan sosial yang tinggi. Ia sangat menikmati membangun hubungan, berinteraksi, dan menjaga keakraban dengan orang-orang di sekitarnya. Kehangatan hubungan interpersonal adalah sumber energi baginya.',
+    S: 'Individu ini cukup sosial dan dapat menjalin hubungan dengan baik. Ia menikmati kebersamaan namun juga membutuhkan waktu sendiri. Relasi sosial penting namun bukan prioritas utama.',
+    R: 'Individu ini cenderung lebih suka bekerja sendiri dan tidak terlalu mengandalkan jaringan sosial. Ia tidak merasa perlu membangun banyak relasi interpersonal yang erat.',
+  },
+  Int: {
+    T: 'Individu ini memiliki kemampuan dan minat tinggi dalam memahami perasaan, motif, dan perilaku orang lain. Ia peka secara emosional, reflektif, dan suka menganalisis dinamika hubungan antar manusia.',
+    S: 'Individu ini cukup peka terhadap kondisi perasaan orang lain. Ia dapat memahami perspektif orang lain dalam situasi tertentu, meskipun tidak selalu mendalam dalam analisis psikologisnya.',
+    R: 'Individu ini kurang tertarik atau kurang terlatih dalam memahami perasaan dan motif orang lain secara mendalam. Ia cenderung lebih berorientasi pada tugas daripada dinamika interpersonal.',
+  },
+  Suc: {
+    T: 'Individu ini cenderung mengandalkan bantuan dan dukungan orang lain. Ia nyaman meminta pertolongan, mencari bimbingan, dan bergantung pada orang-orang yang dianggap mampu membimbingnya.',
+    S: 'Individu ini terkadang mencari bantuan bila dibutuhkan, namun tetap berusaha mandiri. Ia tidak segan meminta pertolongan namun juga tidak terlalu bergantung.',
+    R: 'Individu ini cenderung tidak suka meminta bantuan dan lebih memilih menyelesaikan masalah secara mandiri. Ia merasa lebih nyaman bila dapat mengatasi tantangan tanpa bergantung pada orang lain.',
+  },
+  Dom: {
+    T: 'Individu ini memiliki kebutuhan tinggi untuk memimpin, mengarahkan, dan memengaruhi orang lain. Ia nyaman dalam posisi otoritas dan menikmati ketika pendapatnya didengar serta keputusannya diikuti.',
+    S: 'Individu ini cukup mampu memimpin dan memengaruhi dalam situasi yang tepat, namun tidak selalu mencari posisi dominan. Ia dapat memimpin bila diperlukan tanpa terlalu mengejar kendali.',
+    R: 'Individu ini tidak terlalu berorientasi pada kendali atau dominasi. Ia lebih nyaman berperan sebagai bagian dari tim dan tidak merasa perlu untuk memimpin atau mengatur orang lain.',
+  },
+  Aba: {
+    T: 'Individu ini cenderung merendahkan diri, mudah menyalahkan diri sendiri, dan sulit mempertahankan pendapat saat berhadapan dengan kritik atau tekanan dari orang lain.',
+    S: 'Individu ini kadang-kadang bersikap merendah atau mengalah, namun masih mampu mempertahankan diri dalam situasi tertentu. Sikap ini tidak terlalu mendominasi perilakunya.',
+    R: 'Individu ini tidak cenderung merendahkan diri atau pasrah. Ia dapat mempertahankan posisi dan pendapatnya dengan baik dalam berbagai situasi.',
+  },
+  Nur: {
+    T: 'Individu ini memiliki kepedulian dan dorongan yang kuat untuk merawat, membantu, dan mendukung orang lain. Ia peka terhadap kebutuhan orang di sekitarnya dan merasa terpanggil untuk memberikan pertolongan.',
+    S: 'Individu ini cukup peduli terhadap kesejahteraan orang lain. Ia dapat memberikan dukungan secara emosional namun tidak secara konsisten menjadi orang yang selalu hadir untuk semua orang.',
+    R: 'Individu ini kurang terdorong untuk merawat atau mendukung orang lain secara aktif. Ia tidak serta merta menunjukkan kepedulian dan lebih berfokus pada urusan dirinya sendiri.',
+  },
+  Chg: {
+    T: 'Individu ini sangat terbuka dan bahkan mencari perubahan, pengalaman baru, serta variasi dalam kehidupannya. Rutinitas yang monoton mudah membuatnya bosan, dan ia cenderung proaktif mencari hal-hal baru.',
+    S: 'Individu ini cukup terbuka terhadap perubahan, namun juga menghargai stabilitas. Ia dapat beradaptasi dengan perubahan tanpa harus secara aktif mencarinya.',
+    R: 'Individu ini lebih menyukai stabilitas dan rutinitas yang dapat diprediksi. Perubahan yang terlalu sering atau mendadak dapat menimbulkan ketidaknyamanan baginya.',
+  },
+  End: {
+    T: 'Individu ini memiliki daya tahan dan ketekunan yang tinggi dalam menyelesaikan pekerjaan. Ia tidak mudah menyerah meskipun menghadapi hambatan, dan cenderung menyelesaikan apa yang telah dimulai hingga tuntas.',
+    S: 'Individu ini cukup tekun dan dapat menyelesaikan tugas dengan baik. Namun dalam kondisi tertentu, kelelahan atau hambatan besar dapat mengurangi kegigihanannya.',
+    R: 'Individu ini kurang memiliki daya tahan dalam menghadapi tantangan jangka panjang. Ia cenderung mudah beralih perhatian atau menyerah bila pekerjaan terasa terlalu berat atau membosankan.',
+  },
+  Het: {
+    T: 'Individu ini memiliki ketertarikan dan minat yang tinggi terhadap lawan jenis serta isu-isu yang berkaitan dengannya. Aspek interpersonal dengan lawan jenis menjadi bagian penting dalam kehidupan sosialnya.',
+    S: 'Individu ini memiliki ketertarikan yang wajar terhadap lawan jenis, sesuai dengan perkembangan sosial normal. Aspek ini tidak mendominasi namun tetap hadir dalam kesehariannya.',
+    R: 'Individu ini kurang menunjukkan ketertarikan atau perhatian khusus terhadap lawan jenis dalam konteks sosialnya. Aspek ini bukan prioritas atau kebutuhan yang menonjol baginya.',
+  },
+  Agg: {
+    T: 'Individu ini memiliki kecenderungan agresivitas yang tinggi. Ia mudah merasa frustrasi, cepat marah, dan dapat mengekspresikan kemarahan secara verbal maupun non-verbal. Pengelolaan emosi perlu menjadi perhatian.',
+    S: 'Individu ini dapat bersikap tegas dan kadang reaktif, namun umumnya masih dapat mengelola emosi dengan cukup baik. Agresivitas muncul pada situasi tertentu yang memicu tekanan.',
+    R: 'Individu ini cenderung bersikap tenang dan tidak mudah terprovokasi. Ia jarang menunjukkan agresivitas dan lebih memilih penyelesaian konflik secara damai.',
+  },
+};
+
+// ─── POPUP ────────────────────────────────────────────────────
+function showNeedPopup(needName, descText, ss, r, c, s) {
+  let katLabel, katColor, katSymbol, katKey;
+  if (ss >= 14)     { katLabel='Tinggi'; katColor='#c0392b'; katSymbol='▲'; katKey='T'; }
+  else if (ss >= 7) { katLabel='Sedang'; katColor='#e67e22'; katSymbol='●'; katKey='S'; }
+  else              { katLabel='Rendah'; katColor='#2980b9'; katSymbol='▼'; katKey='R'; }
+
+  const explain = (needExplain[needName] || {})[katKey] || 'Penjelasan belum tersedia.';
+
+  document.getElementById('popSymbol').textContent = katSymbol;
+  document.getElementById('popSymbol').style.color = katColor;
+  document.getElementById('popNeedName').textContent = needName + ' – ' + descText;
+  document.getElementById('popNeedDesc').textContent = 'Need ' + needName + ' (EPPS)';
+  const badge = document.getElementById('popBadge');
+  badge.textContent = katLabel;
+  badge.style.background = katColor;
+  document.getElementById('popScores').innerHTML = `
+    <div class="popup-score-chip"><div class="chip-val">${r}</div><div class="chip-lbl">r</div></div>
+    <div class="popup-score-chip"><div class="chip-val">${c}</div><div class="chip-lbl">c</div></div>
+    <div class="popup-score-chip"><div class="chip-val">${s}</div><div class="chip-lbl">s</div></div>
+    <div class="popup-score-chip" style="background:#fff3e0"><div class="chip-val" style="color:${katColor}">${ss}</div><div class="chip-lbl">ss</div></div>
+  `;
+  document.getElementById('popText').textContent = explain;
+  document.getElementById('popText').style.borderLeftColor = katColor;
+  document.getElementById('needPopup').classList.add('show');
+}
+function closePopup() {
+  document.getElementById('needPopup').classList.remove('show');
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePopup(); });
+
+// ─── GARIS MERAH & BIRU ───────────────────────────────────────
+// Merah: 15 nomor total (3 kelompok × 5)
+const RED_NOS = [
+  1,7,13,19,25,          // block 0
+  101,107,113,119,125,   // block 1
+  201,207,213,219,225,   // block 2
+];
+// Biru: diurutkan berdasarkan KOLOM TABEL yang sama dengan RED_NOS
+// RED col0=1   ↔ BLUE col0=151  | RED col5=101 ↔ BLUE col5=26
+// RED col10=201↔ BLUE col10=51
+const BLUE_NOS = [
+  151,157,163,169,175,   // pasangan col 0-4
+  26,32,38,44,50,        // pasangan col 5-9
+  51,57,63,69,75,        // pasangan col 10-14
+];
+
+const RED_SET  = new Set(RED_NOS);
+const BLUE_SET = new Set(BLUE_NOS);
+
+// ─── PARSER ───────────────────────────────────────────────────
+function parseEpps(str) {
+  const result = new Array(226).fill('');
+  if (!str) return result;
+  str.split(';').map(s => s.trim()).filter(Boolean).forEach((val, idx) => {
+    const n = idx + 1;
+    if (n <= 225) result[n] = val.toUpperCase();
+  });
+  return result;
+}
+
+// ─── SCORING ──────────────────────────────────────────────────
+// Nomor soal di block b, col c, row r:
+//   num = b*75 + c*5 + r + 1   (b=0..2, c=0..14, r=0..4)
+
+// r (row score) per need:
+//   hitung A di 15 item baris (col 0..14), KECUALI yg terkena garis merah
+function calcRowScore(blockIdx, rowIdx) {
+  let score = 0;
+  for (let col = 0; col < 15; col++) {
+    const num = blockIdx * 75 + col * 5 + rowIdx + 1;
+    if (RED_SET.has(num)) continue; // skip garis merah
+    if (letters[num] === 'A') score++;
+  }
+  return score;
+}
+
+// c (col score) per need per block:
+//   Hitung B secara VERTIKAL di kolom need tersebut (col = rowIdx sebagai posisi kolom)
+//   di semua 5 row dalam block itu, KECUALI yg terkena garis merah (pink).
+//   Misal Ach (row=0, block=0) → col=0 → nomor: 1,2,3,4,5 → skip 1 (pink) → hitung B di 2,3,4,5
+//   Misal Def (row=1, block=0) → col=1 → nomor: 6,7,8,9,10 → skip 7 (pink) → hitung B di 6,8,9,10
+//   (col di sini = posisi kolom vertikal = rowIdx, karena setiap need punya 1 kolom khusus)
+// PENTING: "kolom" vertikal = col tertentu, bukan row. Dalam formula:
+//   num = blockIdx*75 + col*5 + row + 1
+//   Untuk kolom vertikal col=needCol, iterasi row=0..4:
+//   num = blockIdx*75 + needCol*5 + row + 1
+// c (col score) per need:
+// Hitung B secara VERTIKAL di kolom needCol, merentang SEMUA 3 block (15 sel total),
+// skip yang pink (RED_SET). needCol = 0..14 (posisi kolom di tabel).
+// Misal Ach (needCol=0): num 1,2,3,4,5,76,77,78,79,80,151,152,153,154,155 → skip 1 (pink)
+// Misal Def (needCol=1): num 6,7,8,9,10,81,82,83,84,85,156,157,158,159,160 → skip 7 (pink)
+function calcColScore(needCol) {
+  let score = 0;
+  for (let b = 0; b < 3; b++) {
+    for (let row = 0; row < 5; row++) {
+      const num = b * 75 + needCol * 5 + row + 1;
+      if (RED_SET.has(num)) continue;
+      if (letters[num] === 'B') score++;
+    }
+  }
+  return score;
+}
+
+// Total s = jumlah semua nilai s yang tampil (15 need × 3 block masing-masing punya s)
+// s per baris = r(blockIdx,row) + c(needCol) di mana needCol = blockIdx*5 + row
+function calcTotalS() {
+  let total = 0;
+  for (let b = 0; b < 3; b++) {
+    for (let row = 0; row < 5; row++) {
+      const needCol = b * 5 + row;
+      const r = calcRowScore(b, row);
+      const c = calcColScore(needCol);
+      total += r + c;
+    }
+  }
+  return total;
+}
+
+// ─── WS MAP (Weighted Score) ──────────────────────────────────
+// ss = lookup nilai s per need ke tabel wsMap
+const wsMap = {
+  ACH:{28:20,27:20,26:19,25:18,24:17,23:16,22:16,21:15,20:14,19:13,18:12,17:11,16:10,15:9,14:8,13:7,12:6,11:5,10:5,9:4,8:3,7:2,6:1,5:0,4:0,3:0,2:0,1:0,0:0},
+  DEF:{22:20,21:19,20:18,19:18,18:18,17:17,16:16,15:15,14:14,13:13,12:11,11:11,10:10,9:9,8:8,7:7,6:6,5:5,4:3,3:3,2:2,1:1,0:0},
+  ORD:{28:20,27:19,26:19,25:18,24:17,23:17,22:16,21:15,20:15,19:14,18:13,17:13,16:12,15:11,14:10,13:9,12:9,11:8,10:7,9:7,8:6,7:5,6:5,5:4,4:3,3:3,2:2,1:1,0:1},
+  EXH:{24:20,23:19,22:18,21:18,20:17,19:16,18:15,17:15,16:14,15:13,14:12,13:11,12:10,11:9,10:8,9:7,8:7,7:6,6:5,5:4,4:3,3:3,2:2,1:1,0:0},
+  AUT:{21:20,20:19,19:18,18:17,17:16,16:15,15:14,14:13,13:12,12:11,11:10,10:9,9:8,8:7,7:6,6:5,5:4,4:3,3:2,2:2,1:1,0:0},
+  AFF:{26:20,25:19,24:19,23:18,22:17,21:16,20:15,19:14,18:14,17:13,16:12,15:11,14:10,13:9,12:8,11:8,10:7,9:6,8:5,7:4,6:3,5:3,4:2,3:1,2:1,1:0},
+  INT:{28:20,27:20,26:19,25:18,24:17,23:17,22:16,21:15,20:14,19:14,18:13,17:12,16:11,15:10,14:9,13:8,12:7,11:7,10:6,9:5,8:4,7:4,6:3,5:2,4:1,3:1,2:0,1:0},
+  SUC:{27:20,26:19,25:19,24:18,23:17,22:17,21:16,20:15,19:15,18:14,17:13,16:13,15:12,14:11,13:10,12:9,11:9,10:8,9:7,8:7,7:6,6:5,5:4,4:4,3:3,2:2,1:1,0:1},
+  DOM:{25:20,24:20,23:19,22:18,21:17,20:17,19:16,18:15,17:14,16:14,15:13,14:12,13:11,12:10,11:9,10:8,9:8,8:7,7:6,6:5,5:5,4:4,3:3,2:2,1:1,0:0},
+  ABA:{29:20,28:19,27:18,26:18,25:17,24:16,23:15,22:15,21:14,20:13,19:13,18:12,17:11,16:10,15:9,14:8,13:8,12:7,11:6,10:5,9:5,8:4,7:3,6:2,5:2,4:1,3:0,2:0,1:0},
+  NUR:{30:20,29:19,28:18,27:18,26:17,25:16,24:16,23:15,22:14,21:14,20:13,19:12,18:12,17:11,16:10,15:9,14:9,13:8,12:7,11:7,10:6,9:5,8:5,7:4,6:3,5:3,4:2,3:1,2:1,1:0},
+  CHG:{27:20,26:19,25:18,24:18,23:17,22:16,21:16,20:15,19:14,18:13,17:13,16:12,15:11,14:10,13:9,12:9,11:8,10:7,9:6,8:6,7:5,6:4,5:3,4:3,3:2,2:1,1:1,0:0},
+  END:{30:20,29:19,28:18,27:17,26:17,25:16,24:16,23:15,22:14,21:14,20:13,19:13,18:12,17:12,16:11,15:10,14:9,13:9,12:8,11:7,10:7,9:6,8:6,7:5,6:4,5:4,4:3,3:3,2:2,1:1,0:1},
+  HET:{26:20,25:19,24:19,23:18,22:18,21:17,20:17,19:16,18:16,17:15,16:15,15:14,14:14,13:13,12:12,11:12,10:11,9:11,8:10,7:9,6:9,5:8,4:8,3:7,2:7,1:6,0:5},
+  AGG:{27:20,26:19,25:18,24:18,23:17,22:16,21:16,20:15,19:14,18:14,17:13,16:12,15:12,14:11,13:10,12:9,11:9,10:8,9:7,8:7,7:6,6:5,5:5,4:4,3:3,2:3,1:2,0:1}
+};
+
+// Urutan need sesuai needGroups (15 need)
+const needKeys = ['ACH','DEF','ORD','EXH','AUT','AFF','INT','SUC','DOM','ABA','NUR','CHG','END','HET','AGG'];
+
+function getWS(s, key) {
+  const m = wsMap[key];
+  if (!m) return 0;
+  const keys = Object.keys(m).map(Number).sort((a,b) => b - a);
+  for (const k of keys) { if (s >= k) return m[k]; }
+  return 0;
+}
+// Pasangan RED vs BLUE per kolom:
+//   col 0:  RED=1   BLUE=26   (block0: row0,col0 vs row0,col5)
+//   col 1:  RED=7   BLUE=32   (block0: row1,col1 vs row1,col6)
+//   col 2:  RED=13  BLUE=38
+//   col 3:  RED=19  BLUE=44
+//   col 4:  RED=25  BLUE=50
+//   col 5:  RED=101 BLUE=51   (block1: row0,col0 vs block0: row0,col10)
+//   col 6:  RED=107 BLUE=57
+//   col 7:  RED=113 BLUE=63
+//   col 8:  RED=119 BLUE=69
+//   col 9:  RED=125 BLUE=75
+//   col 10: RED=201 BLUE=151  (block2: row0,col0 vs block2: row0,col5)
+//   col 11: RED=207 BLUE=157
+//   col 12: RED=213 BLUE=163
+//   col 13: RED=219 BLUE=169
+//   col 14: RED=225 BLUE=175
+// checks[col] = true jika jawaban RED[col] === BLUE[col] (keduanya tidak kosong)
+function calcConsistency() {
+  let count = 0;
+  const checks = [];
+  for (let i = 0; i < 15; i++) {
+    const redAns  = letters[RED_NOS[i]];
+    const blueAns = letters[BLUE_NOS[i]];
+    const same = (redAns !== '' && blueAns !== '' && redAns === blueAns);
+    checks.push(same);
+    if (same) count++;
+  }
+  return { count, checks };
+}
+
+// ─── BUILD GRID ───────────────────────────────────────────────
+const gridArea = document.getElementById('gridArea');
+
+function buildBlock(blockIndex) {
+  const start = blockIndex * 75 + 1;
+  const needs  = needGroups[blockIndex];
+  const isFirst = blockIndex === 0;
+  const isLast  = blockIndex === 2;
+
+  const blockDiv = document.createElement('div');
+  blockDiv.className = 'block';
+  const table = document.createElement('table');
+  table.className = 'epps-table';
+
+  // colgroup
+  const cg = document.createElement('colgroup');
+  for (let c = 0; c < 15; c++) {
+    const col = document.createElement('col'); col.className = 'num-col'; cg.appendChild(col);
+  }
+  const ec = document.createElement('col'); ec.className = 'exam-col'; cg.appendChild(ec);
+  table.appendChild(cg);
+
+  const tbody = document.createElement('tbody');
+  tbody.dataset.block = blockIndex;
+
+  // Header row (block 0 only)
+  if (isFirst) {
+    const hdrRow = document.createElement('tr');
+    for (let c = 0; c < 15; c++) {
+      const td = document.createElement('td'); td.className = 'empty-hdr'; hdrRow.appendChild(td);
+    }
+    const examTd = document.createElement('td');
+    examTd.className = 'exam-hdr';
+    examTd.innerHTML = `<div class="exam-hdr-inner"><span>Need</span><span>Deskripsi</span><span>r</span><span>c</span><span>s</span><span>ss</span><span>Kat</span></div>`;
+    hdrRow.appendChild(examTd);
+    tbody.appendChild(hdrRow);
+  }
+
+  // 5 data rows
+  for (let row = 0; row < 5; row++) {
+    const tr = document.createElement('tr');
+    tr.dataset.block = blockIndex;
+    tr.dataset.row   = row;
+
+    for (let col = 0; col < 15; col++) {
+      const num = blockIndex * 75 + col * 5 + row + 1;
+      const td  = document.createElement('td');
+      td.className = 'num-cell';
+      td.dataset.num = num;
+
+      const ans = letters[num];
+      let cellClass = '';
+      if (RED_SET.has(num))  cellClass = 'line-red';
+      if (BLUE_SET.has(num)) cellClass = 'line-blue';
+      if (cellClass) td.classList.add(cellClass);
+
+      const ansClass = ans === 'A' ? 'ans-A' : ans === 'B' ? 'ans-B' : '';
+      td.innerHTML = `${num}<sup class="${ansClass}">${ans}</sup>`;
+      tr.appendChild(td);
+    }
+
+    // Examiner data cell
+    // needCol = posisi kolom tabel global untuk need ini = blockIndex*5 + row
+    const needCol = blockIndex * 5 + row;
+    const r = calcRowScore(blockIndex, row);
+    const c = calcColScore(needCol);
+    const s = r + c;
+    const examTd = document.createElement('td');
+    examTd.className = 'exam-data';
+    examTd.dataset.block = blockIndex;
+    examTd.dataset.row   = row;
+    const hasData = letters.some(l => l !== '');
+    const isLastRow = (row === 4);
+    const isLastBlock = (blockIndex === 2);
+    // ss = weighted score dari nilai s per need
+    const needKey = needKeys[blockIndex * 5 + row];
+    const ss = hasData ? getWS(s, needKey) : '';
+    // Simbol kategori berdasarkan ss: ▲ Tinggi (>=14), ● Sedang (7-13), ▼ Rendah (<=6)
+    let katSymbol = '';
+    let katColor = '';
+    if (hasData && ss !== '') {
+      if (ss >= 14) { katSymbol = '▲'; katColor = '#c0392b'; }
+      else if (ss >= 7) { katSymbol = '●'; katColor = '#e67e22'; }
+      else { katSymbol = '▼'; katColor = '#2980b9'; }
+    }
+    const needName = needs[row];
+    const descText = needDesc[needName] || '';
+    examTd.innerHTML = `<div class="exam-data-inner">
+      <span class="lbl">${needName}</span>
+      <span class="lbl desc-lbl" title="${descText}">${descText}</span>
+      <span class="score-val">${hasData ? r : ''}</span>
+      <span class="score-val">${hasData ? c : ''}</span>
+      <span class="score-val">${hasData ? s : ''}</span>
+      <span class="score-val">${ss}</span>
+      <span class="score-val kat-val" style="color:${katColor};font-size:9px"
+        ${katSymbol ? `onclick="showNeedPopup('${needName}','${descText}',${ss},${r},${c},${s})" title="Klik untuk penjelasan"` : ''}
+      >${katSymbol}</span>
+    </div>`;
+    tr.appendChild(examTd);
+    tbody.appendChild(tr);
+  }
+
+  // Checkbox + Konsistensi row (block 2 only)
+  if (isLast) {
+    const { count, checks } = calcConsistency();
+    const cbRow = document.createElement('tr');
+    const hasData = letters.some(l => l !== '');
+
+    // checks[] berisi 15 elemen untuk 15 pasang RED vs BLUE
+    // RED_NOS[0..4]  = kolom 0..4  (block 0, row 0..4 diagonal: num 1,7,13,19,25)
+    // RED_NOS[5..9]  = kolom 5..9  (block 1, row 0..4 diagonal: num 101,107,113,119,125)
+    // RED_NOS[10..14]= kolom 10..14(block 2, row 0..4 diagonal: num 201,207,213,219,225)
+    // Urutan kolom di tabel: col 0..14 → checks[col]
+    for (let col = 0; col < 15; col++) {
+      const td = document.createElement('td');
+      td.className = 'cb-cell';
+      if (hasData && checks[col]) {
+        td.style.background = '#fffacd';
+        td.innerHTML = `<span style="font-size:11px;font-weight:900;color:#333">✓</span>`;
+      } else {
+        td.innerHTML = '';
+      }
+      cbRow.appendChild(td);
+    }
+
+    const consTd = document.createElement('td');
+    consTd.className = 'cons-cell';
+    const totalS = hasData ? calcTotalS() : '';
+    consTd.innerHTML = `Cons <span class="cons-box" style="display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:11px">${hasData ? count : ''}</span> <span class="cons-box" style="display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:11px;background:#fffde7">${totalS}</span>`;
+    cbRow.appendChild(consTd);
+    tbody.appendChild(cbRow);
+  }
+
+  table.appendChild(tbody);
+  blockDiv.appendChild(table);
+  return blockDiv;
+}
+
+function renderGrid() {
+  gridArea.innerHTML = '';
+  for (let b = 0; b < 3; b++) gridArea.appendChild(buildBlock(b));
+}
+
+// ─── RENDER INTERPRETASI ─────────────────────────────────────
+function renderInterpretasi() {
+  const container = document.getElementById('interpContent');
+  const hasData = letters.some(l => l !== '');
+  if (!hasData) {
+    container.innerHTML = '<div class="interp-empty">⚠ Belum ada data. Silakan cari peserta terlebih dahulu.</div>';
+    return;
+  }
+
+  const allNeeds = needGroups.flat(); // 15 need dalam urutan
+  let cards = '';
+  const summary = { T: 0, S: 0, R: 0 };
+
+  allNeeds.forEach((needName, idx) => {
+    const blockIndex = Math.floor(idx / 5);
+    const rowIndex   = idx % 5;
+    const needCol    = idx;
+    const r  = calcRowScore(blockIndex, rowIndex);
+    const c  = calcColScore(needCol);
+    const s  = r + c;
+    const needKey = needKeys[idx];
+    const ss = getWS(s, needKey);
+    const desc = needDesc[needName] || '';
+
+    let katLabel, katColor, katSymbol, katKey;
+    if (ss >= 14)     { katLabel='Tinggi'; katColor='#c0392b'; katSymbol='▲'; katKey='T'; summary.T++; }
+    else if (ss >= 7) { katLabel='Sedang'; katColor='#e67e22'; katSymbol='●'; katKey='S'; summary.S++; }
+    else              { katLabel='Rendah'; katColor='#2980b9'; katSymbol='▼'; katKey='R'; summary.R++; }
+
+    const explain = (needExplain[needName] || {})[katKey] || 'Penjelasan belum tersedia.';
+
+    cards += `
+    <div class="interp-card">
+      <div class="interp-card-header" style="background:${katColor}12">
+        <span class="icard-symbol" style="color:${katColor}">${katSymbol}</span>
+        <div style="flex:1">
+          <div class="icard-name">${needName} <span class="icard-desc-lbl">— ${desc}</span></div>
+        </div>
+        <span class="icard-badge" style="background:${katColor}">${katLabel}</span>
+      </div>
+      <div class="icard-scores">
+        <div class="icard-score-item"><div class="icard-score-val">${r}</div><div class="icard-score-lbl">r</div></div>
+        <div class="icard-score-item"><div class="icard-score-val">${c}</div><div class="icard-score-lbl">c</div></div>
+        <div class="icard-score-item"><div class="icard-score-val">${s}</div><div class="icard-score-lbl">s</div></div>
+        <div class="icard-score-item"><div class="icard-score-val" style="color:${katColor}">${ss}</div><div class="icard-score-lbl">ss</div></div>
+      </div>
+      <div class="icard-text" style="border-left-color:${katColor}">${explain}</div>
+    </div>`;
+  });
+
+  const namaEl = document.getElementById('hNama');
+  const namaText = namaEl ? namaEl.textContent.trim() : '';
+
+  container.innerHTML = `
+    <div class="interp-header-bar">
+      <div>
+        <div class="interp-title">📊 Interpretasi EPPS${namaText ? ' — ' + namaText : ''}</div>
+        <div class="interp-subtitle">Hasil interpretasi 15 kebutuhan berdasarkan skor weighted (ss)</div>
+      </div>
+      <div class="interp-legend">
+        <span><span class="legend-dot" style="color:#c0392b">▲</span> Tinggi ≥14 &nbsp;<b style="color:#c0392b">(${summary.T})</b></span>
+        <span><span class="legend-dot" style="color:#e67e22">●</span> Sedang 7–13 &nbsp;<b style="color:#e67e22">(${summary.S})</b></span>
+        <span><span class="legend-dot" style="color:#2980b9">▼</span> Rendah ≤6 &nbsp;<b style="color:#2980b9">(${summary.R})</b></span>
+      </div>
+    </div>
+    <div class="interp-grid">${cards}</div>
+  `;
+}
+
+// ─── TAB SWITCH ───────────────────────────────────────────────
+function switchTab(tab) {
+  document.getElementById('tabBtnLembar').classList.toggle('active', tab === 'lembar');
+  document.getElementById('tabBtnInterp').classList.toggle('active', tab === 'interp');
+  document.getElementById('tabLembar').classList.toggle('active', tab === 'lembar');
+  document.getElementById('tabInterp').classList.toggle('active', tab === 'interp');
+  if (tab === 'interp') renderInterpretasi();
+}
+
+// ─── BIO ──────────────────────────────────────────────────────
+function renderBio(x02Str) {
+  let bio = {};
+  try { bio = JSON.parse(x02Str || '{}'); } catch {}
+  setEl('hNama',       bio.nama       || '');
+  setEl('hNomor',      bio.id_x || bio.nomor || '');
+  setEl('hPendidikan', bio.pendidikan || '');
+}
+function setEl(id, val) { const el=document.getElementById(id); if (el) el.textContent=val; }
+
+// ─── RESET ────────────────────────────────────────────────────
+function resetAll() {
+  clearErr();
+  letters = new Array(226).fill('');
+  renderGrid();
+  ['hNama','hNomor','hPendidikan'].forEach(id => setEl(id,''));
+  document.getElementById('inputId').value = '';
+  document.getElementById('interpContent').innerHTML = '<div class="interp-empty">⚠ Belum ada data. Silakan cari peserta terlebih dahulu.</div>';
+}
+
+// ─── UI HELPERS ───────────────────────────────────────────────
+function showErr(msg) { const el=document.getElementById('errBox'); el.textContent=msg; el.classList.add('show'); }
+function clearErr()   { const el=document.getElementById('errBox'); el.textContent=''; el.classList.remove('show'); }
+function setBtn(loading) {
+  const btn=document.getElementById('btnCari');
+  btn.disabled=loading;
+  btn.innerHTML=loading?'<span class="spinner"></span> Mencari...':'Cari';
+}
+
+// ─── MAIN FETCH ───────────────────────────────────────────────
+async function cariData() {
+  const idVal = document.getElementById('inputId').value.trim();
+  if (!idVal) { showErr('⚠ Masukkan id_x peserta terlebih dahulu.'); return; }
+  clearErr(); setBtn(true);
+  try {
+    const res = await fetch(`${apiUrl()}?table=${encodeURIComponent(LidanAuth.getTable())}&id_x=${encodeURIComponent(idVal)}`,
+      { headers: { 'X-Custom-Auth': AUTH } });
+    const d = await res.json();
+    if (!d.success || !d.data) { showErr('⚠ Tidak ada data untuk ID: ' + idVal); return; }
+    const row = Array.isArray(d.data) ? d.data[0] : d.data;
+    if (!row) { showErr('⚠ Tidak ada data untuk ID: ' + idVal); return; }
+
+    renderBio(row.x_02 || '');
+
+    let x06 = {};
+    try { x06 = JSON.parse(row.x_06 || '{}'); } catch {}
+    letters = parseEpps(x06.epps || '');
+    renderGrid();
+    // Jika tab interpretasi sedang aktif, langsung render ulang
+    if (document.getElementById('tabInterp').classList.contains('active')) {
+      renderInterpretasi();
+    }
+
+  } catch(e) {
+    showErr('⚠ Gagal: ' + e.message);
+  } finally {
+    setBtn(false);
+  }
+}
+
+// ─── INIT ─────────────────────────────────────────────────────
+renderGrid();
+</script>
+
+<!-- NEED POPUP MODAL -->
+<div id="needPopup" onclick="if(event.target===this)closePopup()">
+  <div class="popup-box">
+    <div class="popup-header">
+      <div class="popup-symbol" id="popSymbol"></div>
+      <div class="popup-title">
+        <div class="popup-need-name" id="popNeedName"></div>
+        <div class="popup-need-desc" id="popNeedDesc"></div>
+      </div>
+      <span class="popup-badge" id="popBadge"></span>
+      <button class="popup-close" onclick="closePopup()">✕</button>
+    </div>
+    <div class="popup-body">
+      <div class="popup-score-row" id="popScores"></div>
+      <div class="popup-desc-text" id="popText"></div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
