@@ -346,6 +346,43 @@ table.preview-tbl input[type="checkbox"] {
 .paket-dd-empty { padding: 12px 14px; font-size: 13px; color: var(--muted); font-style: italic; }
 .paket-dd-count { padding: 6px 14px 2px; font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 
+/* ── LOGIN (sama seperti token.html) ── */
+#loginScreen {
+    display: none; align-items: center; justify-content: center;
+    min-height: calc(100vh - 40px);
+}
+.login-card {
+    background: #fff; border-radius: 18px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+    padding: 32px 28px; width: 100%; max-width: 380px;
+}
+.login-card h1 { font-size: 22px; font-weight: 800; color: var(--text); text-align: center; margin-bottom: 6px; }
+.login-card .sub { font-size: 12.5px; color: var(--muted); text-align: center; margin-bottom: 24px; }
+.remember-row { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; cursor: pointer; user-select: none; }
+.remember-row input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--primary); cursor: pointer; }
+.remember-row span { font-size: 13px; color: var(--text); font-weight: 600; }
+.login-error {
+    background: #fee2e2; color: #b91c1c; font-size: 12.5px;
+    padding: 9px 12px; border-radius: 8px; margin-bottom: 14px;
+    display: none; font-weight: 600;
+}
+.login-error.show { display: block; }
+.user-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+}
+.user-info {
+    color: #fff; font-size: 12.5px; font-weight: 600;
+    background: rgba(255,255,255,0.15); padding: 6px 14px; border-radius: 99px;
+}
+.user-info b { font-weight: 800; }
+.logout-btn {
+    background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.35);
+    color: #fff; font-size: 12.5px; font-weight: 700;
+    padding: 6px 14px; border-radius: 99px; cursor: pointer; transition: all .15s;
+}
+.logout-btn:hover { background: rgba(255,255,255,0.3); }
+
 @media (max-width: 600px) {
     body { padding: 12px; }
     .card { padding: 16px; }
@@ -354,7 +391,43 @@ table.preview-tbl input[type="checkbox"] {
 </head>
 <body>
 
-<div class="main">
+<!-- ══════════════ LOGIN SCREEN (cek ke tabel admins: x_01=username, x_02=password) ══════════════ -->
+<div id="loginScreen">
+    <div class="login-card">
+        <h1>🔑 Create New Token</h1>
+        <div class="sub">Silakan login untuk melanjutkan</div>
+
+        <div class="login-error" id="loginError"></div>
+
+        <div class="form-group">
+            <label>Username</label>
+            <input type="text" class="ctrl-input" id="loginUser" placeholder="username"
+                onkeydown="if(event.key==='Enter') doLogin()">
+        </div>
+        <div class="form-group">
+            <label>Password</label>
+            <input type="password" class="ctrl-input" id="loginPass" placeholder="password"
+                onkeydown="if(event.key==='Enter') doLogin()">
+        </div>
+
+        <label class="remember-row">
+            <input type="checkbox" id="rememberMe">
+            <span>Ingat saya (tidak perlu login lagi)</span>
+        </label>
+
+        <button class="btn btn-primary btn-block" id="btnLogin" onclick="doLogin()">🔓 Login</button>
+        <div id="loginLoading" style="display:none;margin-top:12px;justify-content:center;" class="loading-inline">
+            <div class="spinner-sm"></div> <span>Memeriksa...</span>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════ APP SCREEN ══════════════ -->
+<div class="main" id="appScreen" style="display:none;">
+    <div class="user-bar">
+        <div class="user-info">👤 <b id="userLabel">-</b></div>
+        <button class="logout-btn" onclick="doLogout()">🚪 Logout</button>
+    </div>
     <div class="topbar">
         <h1>🔑 Create New Token — dari Daftar Nama</h1>
         <p>Upload file nama peserta (.txt / .xlsx / .csv) → generate token unik → simpan ke server</p>
@@ -1745,8 +1818,101 @@ function resetAll() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// Muat daftar paket saat halaman pertama dibuka
-loadPaketOptions();
+/* ══════════════════════════════════════════════════════════════════
+   LOGIN — prinsip sama dengan token.html (tabel admins: x_01=username,
+   x_02=password, dicek ke server aktif). Key session sendiri ("cts_")
+   supaya tidak bentrok dengan sesi token.html.
+══════════════════════════════════════════════════════════════════ */
+const TABLE_ADMINS = 'admins';
+let loggedInUser = null;
+
+function saveSession(user, remember) {
+  clearSession();
+  try {
+    if (remember) localStorage.setItem('cts_user', user);
+    else sessionStorage.setItem('cts_user', user);
+  } catch {}
+}
+function loadSession() {
+  try {
+    const ls = localStorage.getItem('cts_user');
+    if (ls) return { user: ls, remember: true };
+    const ss = sessionStorage.getItem('cts_user');
+    if (ss) return { user: ss, remember: false };
+  } catch {}
+  return null;
+}
+function clearSession() {
+  try { localStorage.removeItem('cts_user'); sessionStorage.removeItem('cts_user'); } catch {}
+}
+
+async function doLogin() {
+  const user = document.getElementById('loginUser').value.trim();
+  const pass = document.getElementById('loginPass').value;
+  const remember = document.getElementById('rememberMe').checked;
+  const errEl = document.getElementById('loginError');
+  errEl.classList.remove('show');
+
+  if (!user || !pass) {
+    errEl.textContent = 'Username dan password wajib diisi.';
+    errEl.classList.add('show');
+    return;
+  }
+
+  const btn = document.getElementById('btnLogin');
+  btn.disabled = true;
+  document.getElementById('loginLoading').style.display = 'flex';
+  try {
+    const url = `${API_BASE}?table=${TABLE_ADMINS}&x_01_eq=${encodeURIComponent(user)}&x_02_eq=${encodeURIComponent(pass)}`;
+    const res = await fetch(url, { headers: { 'X-Custom-Auth': AUTH_KEY } });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal menghubungi server.');
+
+    const count = data.count != null ? data.count : (data.data ? data.data.length : 0);
+    if (count > 0) {
+      loggedInUser = user;
+      saveSession(user, remember);
+      showApp();
+      showToast(remember ? `👋 Selamat datang, ${user} (diingat)` : `👋 Selamat datang, ${user}`);
+    } else {
+      errEl.textContent = 'Username atau password salah.';
+      errEl.classList.add('show');
+    }
+  } catch (e) {
+    errEl.textContent = 'Error: ' + e.message;
+    errEl.classList.add('show');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('loginLoading').style.display = 'none';
+  }
+}
+
+function doLogout() {
+  if (!confirm('Logout dari aplikasi?')) return;
+  clearSession();
+  loggedInUser = null;
+  document.getElementById('loginPass').value = '';
+  document.getElementById('loginUser').value = '';
+  document.getElementById('rememberMe').checked = false;
+  resetStateForServerSwitch();          // bersihkan hasil & input yang sedang terbuka
+  document.getElementById('appScreen').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'flex';
+  showToast('🚪 Logout berhasil');
+}
+
+function showApp() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('appScreen').style.display = 'block';
+  document.getElementById('userLabel').textContent = loggedInUser || '-';
+  loadPaketOptions();   // daftar paket baru dimuat setelah login
+}
+
+// ── INIT ──
+(function initSession() {
+  const s = loadSession();
+  if (s) { loggedInUser = s.user; showApp(); }
+  else document.getElementById('loginScreen').style.display = 'flex';
+})();
 </script>
 </body>
 </html>
