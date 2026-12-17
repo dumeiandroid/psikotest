@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rekap Skor Tes Psikologi</title>
+<script src="auth.js"></script>
+<script src="psikogram-engine-json.js"></script>
+<style>
+body { font-family:'Segoe UI',sans-serif; max-width:760px; margin:20px auto; padding:0 15px; color:#222; }
+input, button { padding:9px 12px; font:inherit; border:1px solid #bbb; border-radius:6px; }
+button { cursor:pointer; background:#f2f2f2; }
+button.aktif { background:#4a5bd4; color:#fff; border-color:#4a5bd4; }
+#profil { margin:15px 0; line-height:1.7; }
+#tabs { display:flex; flex-wrap:wrap; gap:5px; }
+#tabs button { font-size:13px; padding:6px 10px; }
+li { line-height:1.8; }
+#hasil h3 { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+#btnDesk { font-size:13px; padding:5px 10px; background:#eef0ff; border-color:#4a5bd4; color:#4a5bd4; }
+#popup { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; padding:15px; z-index:10; }
+#popup.buka { display:flex; }
+.srv-switcher { display:flex; align-items:center; gap:8px; margin:0 0 10px; }
+.srv-switcher-label { font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:.6px; }
+.srv-chip { border-radius:20px; padding:4px 14px; font-size:12px; font-weight:700; background:#f5f8fc; border:1.5px solid #b0c8e8; color:#64748b; }
+.srv-chip.active { background:#4a5bd4; border-color:#4a5bd4; color:#fff; }
+#laSlot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; }
+#kotak { background:#fff; border-radius:10px; max-width:680px; width:100%; max-height:88vh; overflow:auto; padding:20px 24px; position:relative; }
+#kotak h2 { margin:0 30px 10px 0; font-size:20px; }
+#kotak h4 { margin:18px 0 6px; font-size:16px; border-bottom:1px solid #ddd; padding-bottom:4px; }
+#kotak p { line-height:1.7; margin:6px 0; }
+#kotak ul { margin:4px 0 8px; padding-left:22px; }
+#tutup { position:absolute; top:10px; right:12px; padding:2px 10px; font-size:20px; line-height:1.2; }
+</style>
+</head>
+<body>
+<h2>Rekap Skor Tes</h2>
+<div class="srv-switcher" id="srvSwitcher"><span class="srv-switcher-label">Server:</span></div>
+<div id="laSlot"></div>
+<form id="form">
+    <input id="token" placeholder="Masukkan id_x peserta" autocomplete="off" required>
+    <button>Submit</button>
+</form>
+<div id="profil"></div>
+<div id="tabs"></div>
+<div id="hasil"></div>
+<div id="popup"><div id="kotak"><button id="tutup" title="Tutup">&times;</button><h2 id="judulPopup"></h2><div id="isiPopup"></div></div></div>
+
+<script>
+// ---------- multi server (daftar sama dengan viewer lain) ----------
+const SERVERS = [
+    { label: 'Lidan',     domain: 'lidan-co-id.pages.dev' },
+    { label: 'Tabi',      domain: 'tabi.my.id'            },
+    { label: 'Mobeli',    domain: 'mobeli.my.id'          },
+    { label: 'TalentMap', domain: 'talentmap.my.id'       }
+];
+const API_PATH = '/api/contacts_filter_dinamis6';
+const sg = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const ss = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let serverIdx = parseInt(sg('soalServerIdx') || sg('lidan_auth_srv') || '0');
+if (!(serverIdx >= 0 && serverIdx < SERVERS.length)) serverIdx = 0;
+const apiBase = () => `https://${SERVERS[serverIdx].domain}${API_PATH}?table=`;
+
+function renderServerSwitcher() {
+    const box = document.getElementById('srvSwitcher');
+    box.replaceChildren(box.firstElementChild);
+    SERVERS.forEach((s, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'srv-chip' + (i === serverIdx ? ' active' : '');
+        b.textContent = String(i + 1);
+        b.title = `${s.label} — https://${s.domain}`;
+        b.onclick = () => {
+            if (i === serverIdx) return;
+            serverIdx = i;
+            ss('soalServerIdx', i);
+            renderServerSwitcher();
+            document.getElementById('profil').replaceChildren();
+            document.getElementById('tabs').replaceChildren();
+            document.getElementById('hasil').replaceChildren();
+        };
+        box.append(b);
+    });
+}
+renderServerSwitcher();
+const $ = id => document.getElementById(id);
+
+// ---------- alat hitung ----------
+const persen = (n, t) => t ? Math.round(n / t * 100) : 0;
+const baris = (nama, n, t) => `${nama} ${n}/${t} (${persen(n, t)}%)`;
+const hitung = (j, huruf) => j.filter(v => v === huruf).length;
+const jumlah = (j, nilai) => j.reduce((s, v) => s + (nilai[v] || 0), 0);
+const terakhirMenang = s => s.lastIndexOf(Math.max(...s));
+const pertamaMenang = s => s.indexOf(Math.max(...s));
+const level = (n, batas) => batas.find(([min]) => n >= min)[1];
+const perHuruf = (j, nama, total) => nama.map((n, i) => baris(n, hitung(j, 'ABCD'[i]), total));
+const poin = (j, tabel) => tabel.map((p, i) => p['ABC'.indexOf((j[i] || '').toUpperCase())] || 0);
+
+// pilihan terbanyak; seri: 'awal' atau 'akhir' mengikuti file asli
+function dominan(j, nama, total, seri) {
+    const s = nama.map((_, i) => hitung(j, 'ABCD'[i]));
+    const i = (seri === 'awal' ? pertamaMenang : terakhirMenang)(s);
+    return [nama[i], perHuruf(j, nama, total)];
+}
+
+// ---------- daftar tes: [nomor, judul, kunci x_07, fungsi -> [kesimpulan, baris skor]] ----------
+const TES = [
+['01', 'Gaya Belajar', 'tes-gaya-belajar-vak', j => dominan(j, ['Visual', 'Auditory', 'Kinestetik'], j.length)],
+['02', 'Dominasi Otak', 'input-tes-otak-kiri-&-kanan', j => {
+    const ki = hitung(j.slice(0, 11), 'A'), ka = hitung(j.slice(11), 'A'), t = ki + ka;
+    return [ki === ka ? 'Otak Seimbang' : ki > ka ? 'Otak Kiri' : 'Otak Kanan',
+        [`Otak Kiri ${ki} (${persen(ki, t)}%)`, `Otak Kanan ${ka} (${persen(ka, t)}%)`]];
+}],
+['03', 'Kecerdasan Majemuk', 'input-tes-kecerdasan-majemuk', j => {
+    const s = ['Linguistik', 'Matematika Logis', 'Spasial', 'Kinestetik', 'Musikal', 'Interpersonal', 'Intrapersonal', 'Naturalis']
+        .map((n, i) => [n, hitung(j.slice(i * 10, i * 10 + 10), 'A')]).sort((a, b) => b[1] - a[1]);
+    return [s.filter(x => x[1] >= 8).map(x => x[0]).join(', ') || '-', s.map(([n, v]) => baris(n, v, 10))];
+}],
+['04', 'Temperamen', 'input-tes-temperamen', j => dominan(j, ['Sanguinis', 'Koleris', 'Melankolis', 'Phlegmatis'], 26)],
+['05', 'Ekstrovert-Introvert', 'input-tes-extrovert-vs-introvert', j => {
+    const e = hitung(j, 'A'), i = hitung(j, 'B');
+    return [Math.abs(e - i) <= 3 ? 'Ambivert' : e > i ? 'Ekstrovert' : 'Introvert', perHuruf(j, ['Ekstrovert', 'Introvert'], 17)];
+}],
+['06', 'Sensing-Intuitif', 'input-tes-sensori-vs-intuitif', j =>
+    dominan(j, ['Sensing', 'Intuitif'], hitung(j, 'A') + hitung(j, 'B'), 'awal')],
+['07', 'Thinking-Feeling', 'input-tes-thinking-vs-feeling', j => dominan(j, ['Thinking', 'Feeling'], 20, 'awal')],
+['08', 'Judging-Perceiving', 'input-tes-pengamat-vs-penilai', j => dominan(j, ['Perceiving', 'Judging'], 10, 'awal')],
+['09', 'Pola Asuh', 'input-tes-pola-asuh', j => {
+    const [a, b, c] = ['A', 'B', 'C'].map(h => hitung(j, h));
+    const nama = ['Demokratis', 'Otoriter', 'Permisif'];
+    let d = 0;
+    if (b > a) d = 1;
+    if (c > [a, b, c][d]) d = 2;
+    return [nama[d], perHuruf(j, nama, 10)];
+}],
+['12', 'Tipe Cinta', 'input-tes-tipe-cinta', j => dominan(j, ['Romantis', 'Domestik', 'Petualang', 'Elegan'], 10, 'awal')],
+['13', 'Jenis Cinta', 'input-tes-jenis-cinta', j => {
+    const nama = ['Eros', 'Ludus', 'Storge', 'Pragma', 'Mania', 'Agape'];
+    const s = nama.map((_, i) => jumlah(j.slice(i * 7, i * 7 + 7), { A: 1, B: 2, C: 3, D: 4, E: 5 }));
+    const kecil = Math.min(...s);
+    return [nama.filter((_, i) => s[i] === kecil).join(' + '), [...nama.map((n, i) => baris(n, s[i], 35)), 'Nilai terkecil = jenis cinta dominan']];
+}],
+['14', 'Kecanduan Hubungan', 'input-tes-kecanduan-hubungan', j => {
+    const n = jumlah(j, { A: 3, B: 2, C: 1 });
+    return [level(n, [[25, 'Terikat / Kecanduan Hubungan'], [18, 'Hubungan Ideal & Seimbang'], [0, 'Hubungan Sebatas Pelengkap']]), [baris('Total nilai', n, 30)]];
+}],
+['15', 'Mengenal Pasangan', 'input-tes-mengenal-pasangan', j => {
+    const n = hitung(j, 'A');
+    return [level(n, [[15, 'Hubungan Sangat Kuat'], [8, 'Hubungan Cukup Baik'], [0, 'Perlu Lebih Banyak Perhatian']]), [baris('Jawaban YA', n, 22)]];
+}],
+['16', 'Kesetiaan', 'input-tes-kesetiaan', j => {
+    const n = poin(j, [[3,2,1],[3,2,1],[1,1,1],[2,3,1],[1,3,2],[2,3,1],[2,1,3],[1,1,1],[1,3,2],[2,1,3]]).reduce((a, b) => a + b, 0);
+    return [level(n, [[21, 'Petualang Cinta - Rentan Perselingkuhan'], [11, 'Setia & Menyenangkan - Zona Aman'], [0, 'Sangat Setia - Hitam Putih']]), [baris('Total poin', n, 30)]];
+}],
+['17', 'Sahabat', 'input-tes-sahabat', j => {
+    const s = poin(j, [[2,3,1],[3,2,1],[2,3,2],[1,1,2],[2,2,1],[2,2,3],[2,1,2],[2,3,3],[1,2,3],[2,2,3]]);
+    const n = s.reduce((a, b) => a + b, 0);
+    const dim = ['Kepercayaan', 'Dukungan', 'Komunikasi', 'Empati', 'Loyalitas', 'Kejujuran', 'Ketersediaan', 'Pengertian', 'Kebersamaan', 'Penghargaan'];
+    return [level(n, [[24, 'Sahabat yang Baik'], [19, 'Teman Dekat'], [0, 'Teman Biasa']]), [baris('Total poin', n, 30), ...dim.map((d, i) => baris(d, s[i], 3))]];
+}],
+['18', 'Pendamping Hidup', 'input-tes-siap-pendamping', j => {
+    const n = jumlah(j, { A: 1, B: 2, C: 3 });
+    return [level(n, [[29, 'Terlalu Dini (Kurang Saling Mengenal)'], [20, 'Cukup Ideal'], [0, 'Kurang Kedekatan']]), [`Skor ${n} (rentang 12-36)`]];
+}],
+['', 'WWQ', 'who_wwq', (j, mentah) => {
+    if (mentah.split(';').length < 75) return null;
+    const r = hitungWWQ(mentah);
+    return ['Skor akhir ' + r.skor_akhir, ['satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan'].map(k => `${k} ${r[k]}`).concat('skor_akhir ' + r.skor_akhir)];
+}],
+['', 'EQ', 'who_eq|x_07', j => {
+    const nama = ['Kesadaran Diri', 'Mengelola Emosi', 'Memotivasi Diri', 'Empati', 'Keterampilan Sosial'];
+    const s = nama.map(() => 0);
+    j.slice(0, 15).forEach((v, i) => s[i % 5] += { A: 1, B: 2, C: 3, D: 4, E: 5 }[v] || 0);
+    return ['Total ' + s.reduce((a, b) => a + b, 0) + '/75', nama.map((n, i) => baris(n, s[i], 15))];
+}],
+['', 'DISC', 'who_disc', (j, mentah) => {
+    if (!mentah.includes('_')) return null;
+    const r = hitungDISC(mentah), tanda = v => v > 0 ? '+' + v : v;
+    const nama = { public: 'Public Self', private: 'Private Self', perceived: 'Perceived Self' };
+    return ['Dominan ' + Object.keys(nama).map(k => `${nama[k]}: ${dominanLabel(r[k])}`).join(' | '),
+        Object.keys(nama).map(k => `${nama[k]}: ` + ['D', 'I', 'S', 'C'].map(h => `${h} ${tanda(r[k][h])}`).join(', ')), r];
+}]
+];
+
+
+function hitungWWQ(jawabanStr) {
+    const w = jawabanStr.split(';').map(s => s.trim());
+    let satu=0,dua=0,tiga=0,empat=0,lima=0,enam=0,tujuh=0,delapan=0;
+
+    if(w[0] ==='A'){satu++;empat++;}
+    if(w[1] ==='A') satu++;
+    if(w[2] ==='A') dua++;
+    if(w[3] ==='A') dua++;
+    if(w[4] ==='A') dua++;
+    if(w[5] ==='A') dua++;
+    if(w[6] ==='A') dua++;
+    if(w[7] ==='A') satu++;
+    if(w[8] ==='A'){satu++;enam++;}
+    if(w[9] ==='A'){satu++;enam++;}
+    if(w[10]==='A') satu++;
+    if(w[11]==='A') satu++;
+    if(w[12]==='A') satu++;
+    if(w[13]==='B') tujuh++;
+    if(w[14]==='A') tujuh++;
+    if(w[15]==='A') tujuh++;
+    if(w[16]==='A') tujuh++;
+    if(w[17]==='B') tujuh++;
+    if(w[18]==='A'){satu++;lima++;}
+    if(w[19]==='B'){satu++;delapan++;}
+    if(w[20]==='B') satu++;
+    if(w[21]==='A') lima++;
+    if(w[22]==='A') lima++;
+    if(w[23]==='B') lima++;
+    if(w[24]==='A'){dua++;lima++;}
+    if(w[25]==='A'){dua++;lima++;}
+    if(w[26]==='A'){tiga++;lima++;}
+    if(w[27]==='A') lima++;
+    if(w[28]==='A') lima++;
+    if(w[29]==='A') lima++;
+    if(w[30]==='B'){lima++;enam++;}
+    if(w[31]==='B') dua++;
+    if(w[32]==='A') dua++;
+    if(w[33]==='A'){satu++;dua++;}
+    if(w[34]==='A'){tiga++;empat++;tujuh++;}
+    if(w[35]==='A') enam++;
+    if(w[36]==='A') lima++;
+    if(w[37]==='A') dua++;
+    if(w[38]==='A') dua++;
+    if(w[39]==='A'){satu++;dua++;}
+    if(w[40]==='A') dua++;
+    if(w[41]==='A') dua++;
+    if(w[42]==='B'){tiga++;empat++;}
+    if(w[43]==='A'){tiga++;empat++;}
+    if(w[44]==='B') empat++;
+    if(w[45]==='A'){tiga++;enam++;}
+    if(w[46]==='A') empat++;
+    if(w[47]==='B') tiga++;
+    if(w[48]==='A') tiga++;
+    if(w[49]==='A') tiga++;
+    if(w[50]==='A') tiga++;
+    if(w[51]==='A') tiga++;
+    if(w[52]==='A'){tiga++;empat++;}
+    if(w[53]==='A'){tiga++;lima++;}
+    if(w[54]==='B') empat++;
+    if(w[55]==='A') empat++;
+    if(w[56]==='B') empat++;
+    if(w[57]==='A') empat++;
+    if(w[58]==='A') empat++;
+    if(w[59]==='B') empat++;
+    if(w[60]==='B') empat++;
+    if(w[61]==='A') empat++;
+    if(w[62]==='A') empat++;
+    if(w[63]==='A'){empat++;enam++;}
+    if(w[64]==='A') enam++;
+    if(w[65]==='A') enam++;
+    if(w[66]==='A') enam++;
+    if(w[67]==='A') enam++;
+    if(w[68]==='A') enam++;
+    if(w[69]==='A') delapan++;
+    if(w[70]==='A') delapan++;
+    if(w[71]==='A') delapan++;
+    if(w[72]==='A') delapan++;
+    if(w[73]==='A') delapan++;
+    if(w[74]==='A') delapan++;
+
+    const skor_akhir = ((satu*28)+(dua*24)+(tiga*30)+(empat*20)+(lima*26)+(enam*36)+(tujuh*52)+(delapan*52))/8;
+    return {satu,dua,tiga,empat,lima,enam,tujuh,delapan,skor_akhir};
+}
+
+// ---------- DISC: tabel warna (M=Merah H=Hijau K=Kuning B=Biru P=Putih; tiap opsi A-D = public+private) ----------
+const WARNA = { M: 'MERAH', H: 'HIJAU', K: 'KUNING', B: 'BIRU', P: 'PUTIH' };
+const TABEL = 'KKHHPMBB MMBBPHPK PBMMKKHP BPMMPHKK PBMMKKHP MMPHPKBP HHPBPKMP KPPHMMBB MMKPHHPB BBKKPHMM PKBPHHMM MPKKHHBP HPMMKKPB MMKPHPPB KKMMHHPP BPMMHHKK BBHHKPMM KKPHMMBB KPHHPBPM KKBPHHMM PMHPKKPB HHKKBBMM PMBPHHKK PKHHMPBP'.split(' ');
+const warna = (soal, huruf, kolom) => { const k = 'ABCD'.indexOf(huruf), t = TABEL[soal - 1]; return k < 0 || !t ? undefined : WARNA[t[2 * k + kolom]]; };
+const DISC_META = { D: { name: 'Dominance' }, I: { name: 'Influence' }, S: { name: 'Steadiness' }, C: { name: 'Compliance' } };
+function hitungWarna(arr){const c={MERAH:0,HIJAU:0,KUNING:0,BIRU:0,PUTIH:0};arr.forEach(w=>{if(c[w]!==undefined)c[w]++;});return c;}
+function skorD1(v){if(v>=15&&v<=21)return 8;if(v>=13&&v<=14)return 6;if(v>=9&&v<=12)return 4;if(v>=7&&v<=8)return 2;if(v==3)return -4;if(v>=1&&v<=2)return -6;return -8;}
+function skorI1(v){if(v>=9&&v<=19)return 8;if(v>=7&&v<=8)return 6;if(v>=5&&v<=6)return 4;if(v==4)return 2;if(v==3)return -2;if(v==2)return -4;if(v==1)return -6;return -8;}
+function skorS1(v){if(v>=14&&v<=20)return 8;if(v>=10&&v<=12)return 6;if(v>=7&&v<=9)return 4;if(v>=5&&v<=6)return 2;if(v>=3&&v<=4)return -2;if(v==2)return -4;if(v>=0&&v<=1)return -6;return -8;}
+function skorC1(v){if(v>=11&&v<=17)return 8;if(v>=7&&v<=9)return 6;if(v>=5&&v<=6)return 4;if(v==4)return 2;if(v==3)return -2;if(v==2)return -4;if(v==1)return -6;return -8;}
+function skorD2(v){if(v>=0&&v<=1)return 8;if(v==2)return 6;if(v==3)return 4;if(v>=4&&v<=5)return 2;if(v>=6&&v<=8)return -2;if(v>=9&&v<=11)return -4;if(v>=12&&v<=14)return -6;return -8;}
+function skorI2(v){if(v==0)return 8;if(v==1)return 6;if(v>=2&&v<=3)return 4;if(v==4)return 2;if(v==5)return -2;if(v>=6&&v<=7)return -4;if(v>=8&&v<=9)return -6;return -8;}
+function skorS2(v){if(v>=0&&v<=1)return 8;if(v==2)return 6;if(v>=3&&v<=4)return 4;if(v>=5&&v<=6)return 2;if(v==7)return -2;if(v>=8&&v<=9)return -4;if(v>=10&&v<=11)return -6;return -8;}
+function skorC2(v){if(v>=0&&v<=1)return 8;if(v==2)return 6;if(v>=3&&v<=4)return 4;if(v>=5&&v<=6)return 2;if(v>=7&&v<=8)return -2;if(v>=9&&v<=10)return -4;if(v>=11&&v<=12)return -6;return -8;}
+function skorD3(v){if(v>=15&&v<=21)return 8;if(v>=10&&v<=14)return 6;if(v>=7&&v<=9)return 4;if(v>=1&&v<=5)return 2;if(v>=-4&&v<=0)return -2;if(v>=-9&&v<=-6)return -4;if(v>=-12&&v<=-10)return -6;return -8;}
+function skorI3(v){if(v>=8&&v<=18)return 8;if(v>=5&&v<=7)return 6;if(v>=3&&v<=4)return 4;if(v>=0&&v<=2)return 2;if(v>=-2&&v<=-1)return -2;if(v>=-5&&v<=-3)return -4;if(v>=-8&&v<=-6)return -6;return -8;}
+function skorS3(v){if(v>=11&&v<=20)return 8;if(v>=7&&v<=10)return 6;if(v>=3&&v<=6)return 4;if(v>=0&&v<=2)return 2;if(v>=-4&&v<=-1)return -2;if(v>=-7&&v<=-5)return -4;if(v==-8)return -6;return -8;}
+function skorC3(v){if(v>=6&&v<=17)return 8;if(v>=3&&v<=5)return 6;if(v>=1&&v<=2)return 4;if(v>=-2&&v<=0)return 2;if(v>=-4&&v<=-3)return -2;if(v>=-7&&v<=-5)return -4;if(v>=-10&&v<=-8)return -6;return -8;}
+function hitungDISC(jawabanStr) {
+    const jawaban = ('_;' + jawabanStr).split(';').map(s => s.trim()).map(p => p.split('_').map(s => s.trim()));
+    const hasilA = [], hasilB = [];
+    for (let i = 1; i < jawaban.length; i++) {
+        const jwA = jawaban[i][0], jwB = jawaban[i][1];
+        if (!jwA || !jwB) continue;
+        const a = warna(i, jwA, 0), b = warna(i, jwB, 1);
+        if (a) hasilA.push(a);
+        if (b) hasilB.push(b);
+    }
+    const cA = hitungWarna(hasilA), cB = hitungWarna(hasilB);
+    const selisih = { MERAH: cA.MERAH - cB.MERAH, HIJAU: cA.HIJAU - cB.HIJAU, KUNING: cA.KUNING - cB.KUNING, BIRU: cA.BIRU - cB.BIRU };
+    return {
+        public: { D: skorD1(cA.MERAH), I: skorI1(cA.HIJAU), S: skorS1(cA.KUNING), C: skorC1(cA.BIRU) },
+        private: { D: skorD2(cB.MERAH), I: skorI2(cB.HIJAU), S: skorS2(cB.KUNING), C: skorC2(cB.BIRU) },
+        perceived: { D: skorD3(selisih.MERAH), I: skorI3(selisih.HIJAU), S: skorS3(selisih.KUNING), C: skorC3(selisih.BIRU) }
+    };
+}
+function dominanLabel(scores){
+    const pos=Object.entries(scores).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+    if(!pos.length) return 'Seimbang';
+    return pos.slice(0,2).map(([k])=>DISC_META[k].name).join(' / ');
+}
+
+// ---------- tes dari tabel "tes" (x_03): [nomor, judul, cocok dengan bentuk data?, fungsi skor] ----------
+const punya = (s, ...k) => k.every(x => x in s);
+const khusus = s => punya(s, 'R', 'I', 'A', 'S', 'E', 'C') || 'demo' in s || 'q1' in s;
+const angka = s => { const v = Object.values(s); return v.length > 0 && !khusus(s) && v.every(x => !isNaN(parseInt(x))); };
+const total = s => Object.values(s).reduce((a, v) => a + (parseInt(v) || 0), 0);
+const TIPE = { R: 'Realistic', I: 'Investigative', A: 'Artistic', S: 'Social', E: 'Enterprising', C: 'Conventional' };
+const GAYA = [['demo', 'Demokratis'], ['oto', 'Otokratis'], ['lais', 'Laissez Faire'], ['pat', 'Paternalistis']];
+const TES2 = [
+['20', 'Minat Karier', s => punya(s, ...Object.keys(TIPE)), s => {
+    const urut = Object.keys(TIPE).sort((a, b) => s[b] - s[a]);
+    return [`Kode ${urut.slice(0, 3).join('')}`, urut.map(k => baris(TIPE[k], s[k], 18))];
+}],
+['21', 'Jiwa Kepemimpinan', angka, s => {
+    const n = total(s);
+    return [n <= 9 ? 'Pemimpin yang Kuat' : n <= 19 ? 'Pemimpin yang Baik' : n <= 31 ? 'Potensi Kepemimpinan (Perlu Belajar)' : 'Perlu Peningkatan Signifikan',
+        [`Total skor ${n}/42 (skor rendah = kepemimpinan kuat)`, `Jumlah jawaban ${Object.keys(s).length}`]];
+}],
+['22', 'Gaya Kepemimpinan', s => 'demo' in s, s => {
+    const sk = GAYA.map(([k, n]) => [n, s[k] ? s[k].length : 0]);
+    const urut = [...sk].sort((a, b) => b[1] - a[1]);
+    return [sk[sk.map(x => x[1]).indexOf(Math.max(...sk.map(x => x[1])))][0], urut.map(([n, v]) => baris(n, v, 7))];
+}],
+['23', 'Motivasi Kepemimpinan', angka, s => {
+    const n = total(s);
+    return [n >= 56 ? 'Motivasi Kepemimpinan Sangat Kuat' : n >= 28 ? 'Motivasi Kepemimpinan Moderat' : 'Motivasi Kepemimpinan Rendah',
+        [baris('Total skor', n, 70), `Jumlah jawaban ${Object.keys(s).length}`]];
+}],
+['24', 'Manajemen Waktu', angka, s => {
+    const n = total(s);
+    return [n >= 28 ? 'Hasil Tidak Valid - Kemungkinan Tidak Jujur' : n >= 26 ? 'Unggul & Luar Biasa Prima' : n >= 21 ? 'Manajemen Waktu Sangat Baik' : n >= 11 ? 'Manajemen Waktu Cukup Baik - Perlu Peningkatan' : 'Perlu Belajar Mengelola Waktu',
+        [baris('Total skor', n, 30), `Jumlah jawaban ${Object.keys(s).length}`]];
+}],
+['25', 'Stres Kerja', s => 'q1' in s, s => {
+    let n = 0;
+    for (let i = 1; i <= 12; i++) if (s['q' + i] === (i <= 9 ? 'Y' : 'T')) n++;
+    return [n >= 4 ? 'Waspada: Stres Negatif Terdeteksi' : 'Kondisi Aman - Stres Terkendali', [baris('Skor', n, 12)]];
+}],
+['26', 'Kemandirian', () => false, s => {
+    const n = total(s);
+    return [n >= 45 ? 'Mandiri' : n >= 35 ? 'Cukup Mandiri' : n >= 25 ? 'Kurang Mandiri' : 'Tidak Mandiri', [baris('Total skor', n, 60), `Jumlah jawaban ${Object.keys(s).length}`]];
+}],
+['27', 'Keberanian', () => false, s => {
+    const n = total(s);
+    return [n >= 88 ? 'Pemberani' : n >= 68 ? 'Cukup Berani' : n >= 47 ? 'Kurang Tegas' : 'Pemalu / Menutup Diri', [baris('Total skor', n, 104)]];
+}]
+];
+
+// ---------- deskripsi (popup, data dari deskripsi.txt) ----------
+let DESK = null;
+const norm = t => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const LABEL = { characteristics: 'Karakteristik', traits: 'Karakteristik', strengths: 'Kekuatan', weaknesses: 'Kelemahan', tips: 'Tips', careers: 'Karier', impact: 'Dampak', advice: 'Saran', suggestions: 'Saran', ideal_partner: 'Pasangan Ideal', risks: 'Risiko', indicators: 'Indikator', factors: 'Faktor', aspects: 'Aspek' };
+const daftarTeks = (judul, arr) => {
+    const ul = el('ul', '');
+    ul.append(...arr.map(x => el('li', typeof x === 'string' ? x : [x.icon, x.text || x.name || x.title].filter(Boolean).join(' '))));
+    return [el('strong', judul), ul];
+};
+function blokKategori(o, judul) {
+    const out = [el('h4', judul || o.name || o.title || '')];
+    ['tagline', 'description', 'desc', 'warning'].forEach(k => o[k] && out.push(el('p', o[k])));
+    Object.keys(LABEL).forEach(k => Array.isArray(o[k]) && o[k].length && out.push(...daftarTeks(LABEL[k], o[k])));
+    return out;
+}
+// cocokkan hasil rekap dengan kategori di deskripsi.txt: sama persis dulu, lalu awalan
+function cariKategori(d, hasil) {
+    const t = norm(hasil[0]);
+    const kand = Object.entries(d.kategori).map(([k, o]) => [o, [k, o.name, o.title].filter(Boolean).map(norm)]);
+    const cocok = f => kand.find(([, c]) => c.some(f));
+    return (cocok(c => c === t) || cocok(c => c && (c.startsWith(t) || t.startsWith(c))) || [])[0];
+}
+function isiDeskripsi(no, d, hasil) {
+    const K = d.kategori, out = [];
+    if (no === 'EQ') Object.values(K).forEach(o => out.push(el('h4', `${o.label} (${o.name})`), el('p', o.description)));
+    else if (no === 'DISC') {
+        const skor = hasil[2], nama = { public: 'Public Self', private: 'Private Self', perceived: 'Perceived Self' };
+        Object.keys(nama).forEach(pn => {
+            out.push(el('h4', nama[pn]));
+            ['D', 'I', 'S', 'C'].forEach(h => {
+                const v = skor[pn][h], sk = (K.DISC_SCALE[h] || {})[v], m = K.DISC_META[h];
+                out.push(el('p', `${m.name} ${v > 0 ? '+' + v : v}: ${(K.DESC[h] || {})[v] || 'Netral.'}`));
+                if (sk) ['kelebihan', 'perhatian', 'saran'].forEach(k => sk[k] && out.push(...daftarTeks({ kelebihan: 'Kelebihan', perhatian: 'Perlu diperhatikan', saran: 'Saran' }[k], sk[k])));
+            });
+        });
+    } else if (no === '20') {
+        hasil[0].replace('Kode ', '').split('').forEach(h => K[h] && out.push(...blokKategori(K[h], `${K[h].name} (${h})`)));
+    } else if (no === '13') {
+        hasil[0].split(' + ').forEach(n => K[n] && out.push(...blokKategori(K[n], n)));
+    } else if (no === '03') {
+        const unggul = hasil[0] === '-' ? [] : hasil[0].split(', ');
+        unggul.forEach(n => K[n] && out.push(...blokKategori(K[n], n)));
+    } else {
+        const o = cariKategori(d, hasil);
+        o ? out.push(...blokKategori(o, hasil[0])) : out.push(el('p', 'Deskripsi untuk hasil ini tidak ditemukan di deskripsi.txt.'));
+    }
+    if (d.info && d.info.length) out.push(el('h4', 'Penjelasan umum'), ...d.info.map(t => el('p', t)));
+    return out;
+}
+// deskripsi 2 tab psikogram: teks dari psikogram-engine-json.js (sama dengan halaman psikogram), bukan dari deskripsi.txt
+function isiDeskripsiPsikogram(no, psi) {
+    const E = window.PsikogramEngine, out = [];
+    if (no === 'PSI1') {
+        const sk = psi.resultScores;
+        const ada = E.aspekPsikologis.map(([, nama, ket], i) => [nama, ket, sk[i]]).filter(a => a[2] !== null && a[2] !== undefined);
+        out.push(...daftarTeks('Keterangan aspek', ada.map(([nama, ket]) => `${nama}: ${ket}`)));
+        [['Kelebihan', psi.kelebihan], ['Kelemahan', psi.kelemahan], ['Rekomendasi', psi.rekomendasi]].forEach(([j, arr]) => {
+            const isi = (arr || []).filter(Boolean);
+            if (isi.length) out.push(el('h4', j), ...daftarTeks('', isi).slice(1));
+        });
+    } else {
+        psi.minat3.forEach(({ singkatan, namaOverride, ketOverride }) => {
+            const m = E.minatData.find(x => x.singkatan === singkatan);
+            if (!m) return;
+            out.push(el('h4', namaOverride ? namaOverride.toUpperCase() : m.arah_minat), el('p', ketOverride || m.keterangan_minat));
+        });
+    }
+    return out;
+}
+async function bukaDeskripsi(no, judul, hasil) {
+    $('judulPopup').textContent = 'Deskripsi: ' + judul;
+    $('isiPopup').replaceChildren(el('p', 'Memuat...'));
+    $('popup').classList.add('buka');
+    if (hasil.psi) return $('isiPopup').replaceChildren(...isiDeskripsiPsikogram(no, hasil.psi));
+    try {
+        if (!DESK) { const r = await fetch('deskripsi.txt'); DESK = await r.json(); }
+        $('isiPopup').replaceChildren(...isiDeskripsi(no, DESK[no], hasil));
+    } catch (err) {
+        console.error(err);
+        $('isiPopup').replaceChildren(el('p', 'deskripsi.txt tidak bisa dimuat. Pastikan file ada di folder yang sama dan halaman dibuka lewat server (bukan klik dua kali dari komputer).'));
+    }
+}
+const tutupPopup = () => $('popup').classList.remove('buka');
+
+// ---------- tes 21-27 dari x_07 (who_21..who_27): huruf diubah ke bentuk x_03 lama, lalu rumus lama dipakai ----------
+// Kunci dicocokkan dengan form 21-27 (arti tiap huruf) dan lampiran skoring.
+const FORM = { '20': [108, 'AB'], '21': [14, 'ABCD'], '22': [28, 'AB'], '23': [14, 'ABCDE'], '24': [10, 'ABCD'], '25': [12, 'AB'], '26': [15, 'ABCD'], '27': [26, 'ABCDE'] };
+const KUNCI = {
+    '21': { A: 0, B: 1, C: 2, D: 3 },          // Biasa begitu .. Jarang
+    '23': { A: 1, B: 2, C: 3, D: 4, E: 5 },    // Sangat Tidak Setuju .. Sangat Setuju
+    '24': { A: 0, B: 1, C: 2, D: 3 },          // Hampir tidak pernah .. Hampir selalu
+    '25': { A: 'Y', B: 'T' },                  // Ya, Tidak
+    '26': { A: 4, B: 3, C: 2, D: 1 },          // Tentu saja .. Tidak pernah
+    '27': { A: 4, B: 3, C: 2, D: 1, E: 0 }     // Selalu .. Tidak pernah (soal terbalik: lihat TERBALIK_27)
+};
+const TERBALIK_27 = [1, 2, 3, 4, 5, 6, 14, 17, 20, 23, 25, 26];
+const PASTI = ['21', '23', '24', '25', '26'];
+const CATATAN = {
+    '22': '⚠ Kelompok soal diturunkan dari isi soal: 1-7 Paternalistis, 8-14 Otoriter, 15-21 Laissez Faire, 22-28 Demokratis (jawaban A = Ya)',
+    '27': '⚠ Soal terbalik (no. ' + TERBALIK_27.join(', ') + ') ditentukan dari isi soal, belum ada kunci resmi'
+};
+const angkaKonv = no => j => Object.fromEntries(j.map((v, i) => ['q' + (i + 1), KUNCI[no][v] ?? 0]));
+const KONVERSI = {
+    // 20: 108 soal Ya(A)/Tidak(B), 6 blok x 18 soal: 1-18 R, 19-36 I, 37-54 A, 55-72 S, 73-90 E, 91-108 C
+    '20': j => Object.fromEntries(Object.keys(TIPE).map((t, i) => [t, j.slice(i * 18, i * 18 + 18).filter(v => v === 'A').length])),
+    '21': angkaKonv('21'), '23': angkaKonv('23'), '24': angkaKonv('24'), '26': angkaKonv('26'),
+    '22': j => {
+        const r = { pat: [], oto: [], lais: [], demo: [] }, g = ['pat', 'oto', 'lais', 'demo'];
+        j.forEach((v, i) => v === 'A' && r[g[Math.floor(i / 7)]].push(i + 1));
+        return r;
+    },
+    '25': j => Object.fromEntries(j.map((v, i) => ['q' + (i + 1), KUNCI['25'][v] ?? ''])),
+    '27': j => Object.fromEntries(j.map((v, i) => ['q' + (i + 1), TERBALIK_27.includes(i + 1) ? 4 - KUNCI['27'][v] : KUNCI['27'][v]]))
+};
+
+// ---------- tampilan ----------
+const el = (tag, teks) => Object.assign(document.createElement(tag), { textContent: teks });
+
+async function ambilSemua(query) {
+    const r = await fetch(apiBase() + query, { headers: { 'X-Custom-Auth': 'admin' } });
+    const res = await r.json();
+    // id_x mengembalikan 1 objek (tanpa count); filter x_..._eq mengembalikan array
+    if (!res.success || !res.data) return [];
+    return (Array.isArray(res.data) ? res.data : [res.data]).filter(Boolean);
+}
+
+const baca = teks => { try { return JSON.parse(teks) || {}; } catch { return {}; } };
+
+function tampil(tombol, judul, hasil, no) {
+    $('tabs').querySelectorAll('button').forEach(b => b.classList.toggle('aktif', b === tombol));
+    if (!hasil) return $('hasil').replaceChildren(el('h3', judul), el('p', 'Peserta belum mengerjakan tes ini.'));
+    const [kesimpulan, daftar] = hasil;
+    const ul = el('ul', '');
+    ul.append(...daftar.map(t => {
+        if (!t.startsWith('# ')) return el('li', t);
+        const h = el('li', t.slice(2));
+        h.style.cssText = 'list-style:none;font-weight:bold;margin-top:8px;margin-left:-20px';
+        return h;
+    }));
+    const h3 = el('h3', judul);
+    if (no !== 'WWQ' && !hasil.belum) {
+        const b = el('button', 'Deskripsi');
+        b.id = 'btnDesk';
+        b.onclick = () => bukaDeskripsi(no, judul, hasil);
+        h3.append(b);
+    }
+    $('hasil').replaceChildren(h3, el('p', 'Hasil: ' + kesimpulan), ul);
+}
+
+function buatTab(judul, hasil, no) {
+    const b = el('button', judul);
+    b.onclick = () => tampil(b, judul, hasil, no);
+    $('tabs').append(b);
+}
+
+$('tutup').onclick = tutupPopup;
+$('popup').onclick = e => { if (e.target === $('popup')) tutupPopup(); };
+document.onkeydown = e => { if (e.key === 'Escape') tutupPopup(); };
+
+$('form').onsubmit = async e => {
+    e.preventDefault();
+    const token = encodeURIComponent($('token').value.trim());
+    $('profil').textContent = 'Memuat...';
+    $('tabs').replaceChildren();
+    $('hasil').replaceChildren();
+    try {
+        const [utamaRows, tesRows] = await Promise.all([
+            ambilSemua(`${encodeURIComponent(LidanAuth.getTable())}&id_x=${token}`),
+            ambilSemua(`tes&x_04_eq=${token}`)
+        ]);
+        const utama = utamaRows[0], data = utama || tesRows[0];
+        if (!data) return $('profil').textContent = 'Data tidak ditemukan.';
+
+        const diri = baca(data.x_02);
+        $('profil').replaceChildren(...[
+            ['Nama', diri.nama], ['Usia', diri.usia], ['Pendidikan', diri.pendidikan], ['Tanggal Tes', diri.tgl_tes || data.x_05]
+        ].map(([k, v]) => el('div', `${k}: ${v || '-'}`)));
+
+        const jawaban = baca(utama?.x_07);
+        TES.forEach(([no, judul, kunci, skor]) => {
+            const mentah = kunci.split('|').map(k => jawaban[k]).find(v => v !== undefined) ?? jawaban['who_' + Number(no)] ?? '';
+            const j = mentah.split(';').map(v => v.trim()).filter(Boolean);
+            buatTab(no ? `${no}. ${judul}` : judul, j.length ? skor(j, mentah) : null, no || judul);
+        });
+
+        // 20-25: utamanya dari x_07 (who_N); cadangan dari tabel "tes" yang dicocokkan dengan bentuk datanya
+        const baris3 = tesRows.map(r => baca(r.x_03)), dipakai = new Set();
+        TES2.forEach(([no, judul, cocok, skor]) => {
+            const mentah = jawaban['who_' + Number(no)] || '';
+            const j = mentah.split(';').map(v => v.trim().toUpperCase()).filter(Boolean);
+            const [jml, huruf] = FORM[no] || [];
+            const belum = alasan => { const h = [alasan, [`Jawaban who_${Number(no)}: ${j.join(';')}`]]; h.belum = true; return h; };
+            let hasil = null;
+            if (j.length && KONVERSI[no]) {
+                if (j.length !== jml)
+                    hasil = belum(`Belum bisa dihitung (jumlah jawaban tidak sesuai form: ada ${j.length}, seharusnya ${jml})`);
+                else if (j.some(v => !huruf.includes(v)))
+                    hasil = belum(`Belum bisa dihitung (ada jawaban di luar pilihan ${huruf.split('').join('/')})`);
+                else {
+                    hasil = skor(KONVERSI[no](j));
+                    if (CATATAN[no]) hasil[1].push(CATATAN[no]);
+                }
+            } else {
+                // tanpa kunci: pakai baris tabel "tes" hanya jika bentuknya bisa dikenali (bukan baris angka biasa)
+                const i = j.length && cocok === angka ? -1 : baris3.findIndex((s, k) => !dipakai.has(k) && cocok(s));
+                if (i >= 0) { dipakai.add(i); hasil = skor(baris3[i]); }
+                else if (j.length) hasil = belum('Belum bisa dihitung (kunci skor belum tersedia)');
+            }
+            buatTab(`${no}. ${judul}`, hasil, no);
+        });
+        // 2 tab psikogram (CFIT/TKD/EPPS/RMIB): dihitung oleh psikogram-engine-json.js, sama dengan halaman psikogram
+        const E = window.PsikogramEngine;
+        let psi = null, psiGagal = '';
+        if (utama) {
+            if (!E) psiGagal = 'psikogram-engine-json.js tidak termuat (pastikan ada di folder yang sama)';
+            else try { psi = E.hitungPsikogram(utama, utama.id_x || decodeURIComponent(token)); }
+            catch (err) { console.error(err); psiGagal = 'perhitungan psikogram gagal'; }
+        }
+        const belumPsi = alasan => { const h = [alasan, []]; h.belum = true; return h; };
+        let h1 = null, h2 = null;
+        if (psiGagal) h1 = h2 = belumPsi('Belum bisa dihitung (' + psiGagal + ')');
+        else if (psi) {
+            const sk = psi.resultScores, terisi = sk.filter(v => v !== null && v !== undefined).length;
+            if (terisi) {
+                const daftar = [];
+                E.aspekPsikologis.forEach(([sec, nama], i) => {
+                    if (sec) daftar.push('# ' + sec);
+                    daftar.push(sk[i] === null || sk[i] === undefined ? `${nama}: belum ada data` : `${nama} ${sk[i]}/10`);
+                });
+                h1 = [`${terisi} dari ${sk.length} aspek terisi (skala 1-10)`, daftar];
+                h1.psi = psi;
+            }
+            const x06 = baca(utama.x_06), rmib = [1, 2, 3, 4, 5, 6, 7, 8].map(k => String(x06['rmib_k' + k] || '').trim());
+            if (rmib.every(Boolean) && psi.minatUrut && psi.minatUrut.length) {
+                const nama = k => (E.minatData.find(m => m.singkatan === k) || {}).arah_minat || k;
+                h2 = [`Minat tertinggi: ${nama(psi.minatUrut[0])}`, ['# Skor RMIB (rentang 8-96): makin kecil makin diminati',
+                    ...psi.minatUrut.map((k, i) => `${i + 1}. ${nama(k)} - skor ${psi.minatSkor[k]}`)]];
+                h2.psi = psi;
+            } else if (rmib.some(Boolean)) h2 = belumPsi('Belum bisa dihitung (data RMIB belum lengkap, k1-k8 harus terisi semua)');
+        }
+        buatTab('Kemampuan, Kepribadian & Sikap Kerja', h1, 'PSI1');
+        buatTab('Arah Minat', h2, 'PSI2');
+        $('tabs').firstChild.click();
+    } catch (err) {
+        console.error(err);
+        $('profil').textContent = 'Gagal memuat data.';
+    }
+};
+</script>
+</body>
+</html>
