@@ -343,6 +343,32 @@ table.preview-tbl input[type="checkbox"] {
 .paket-dd-item.sel { background: var(--primary); color: #fff; font-weight: 600; }
 .paket-dd-item mark { background: #fde68a; color: inherit; padding: 0; border-radius: 2px; }
 .paket-dd-item.sel mark { background: rgba(255,255,255,.35); }
+.paket-dd-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.paket-st { display: inline-flex; align-items: center; gap: 8px; min-width: 110px; flex-shrink: 0; padding: 2px; border: none; background: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; color: #dc2626; }
+.paket-st i { position: relative; width: 36px; height: 20px; border-radius: 99px; background: #cbd5e1; transition: background .15s; }
+.paket-st i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.paket-st.on { color: #15803d; }
+.paket-st.on i { background: #16a34a; }
+.paket-st.on i::after { transform: translateX(16px); }
+.paket-st:disabled { opacity: .5; cursor: wait; }
+.paket-dd-item.sel .paket-st { color: #fff; }
+.paket-dd-item > span { margin-right: auto; }
+.paket-cfg { flex-shrink: 0; width: 30px; height: 26px; border: 1px solid var(--border); border-radius: 7px; background: #fff; cursor: pointer; }
+.at-dlg { margin: auto; width: min(460px, calc(100vw - 24px)); max-height: 90vh; padding: 18px; border: none; border-radius: 14px; color: var(--text); box-shadow: 0 16px 48px rgba(0,0,0,.3); }
+.at-dlg::backdrop { background: rgba(15,23,42,.5); }
+.at-list { max-height: 45vh; overflow-y: auto; margin: 12px 0; }
+.at-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.at-row input, .at-add input { flex: 1; min-width: 0; padding: 6px 9px; border: 1.5px solid var(--border); border-radius: 7px; font-size: 14px; }
+.at-dlg button { cursor: pointer; }
+.at-mini { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 7px; background: #fff; }
+.at-add, .at-foot { display: flex; gap: 8px; }
+.at-saran { max-height: 160px; overflow-y: auto; margin-top: 4px; border: 1.5px solid var(--border); border-radius: 7px; }
+.at-saran[hidden] { display: none; }
+.at-saran button { display: block; width: 100%; padding: 7px 10px; border: none; background: #fff; text-align: left; font-size: 14px; }
+.at-saran button:hover, .at-saran button:focus { background: #eef2ff; }
+.at-saran button.custom { position: sticky; bottom: 0; border-top: 1px solid var(--border); font-weight: 700; }
+.at-foot { justify-content: flex-end; margin-top: 14px; }
+.at-msg { min-height: 18px; margin-top: 8px; font-size: 13px; color: #dc2626; }
 .paket-dd-empty { padding: 12px 14px; font-size: 13px; color: var(--muted); font-style: italic; }
 .paket-dd-count { padding: 6px 14px 2px; font-size: 11px; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
 
@@ -654,6 +680,22 @@ table.preview-tbl input[type="checkbox"] {
 
 <div class="toast" id="toast"></div>
 
+<dialog class="at-dlg" id="atDlg">
+  <strong id="atTitle"></strong>
+  <div class="at-list" id="atList"></div>
+  <div class="at-add">
+    <input id="atNew" placeholder="Cari alat tes, mis. apm1" aria-label="Cari atau ketik nama tes" autocomplete="off" oninput="atCari()" onclick="atCari()" onkeydown="if(event.key==='Enter'){event.preventDefault();atTambah()}">
+    <datalist id="atSaran"></datalist>
+    <button type="button" class="btn btn-outline btn-sm" id="atAddBtn" onclick="atTambah()">+ Tambah</button>
+  </div>
+  <div class="at-saran" id="atOpsi" hidden></div>
+  <div class="at-msg" id="atMsg"></div>
+  <div class="at-foot">
+    <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('atDlg').close()">Tutup</button>
+    <button type="button" class="btn btn-outline btn-sm" id="atSave" onclick="atSimpan()">💾 Simpan</button>
+  </div>
+</dialog>
+
 <script>
 /* ══════════════════════════════════════════════════════════════════
    KONFIGURASI API — disamakan dengan dashboard psikotest
@@ -711,9 +753,225 @@ let paketFiltered = []; // paket yang sedang tampil sesuai pencarian
 let paketHl = -1;       // index item yang di-highlight (navigasi keyboard)
 let paketStatusMsg = '⏳ Memuat daftar paket...';
 
+/* ── STATUS AKTIF/NONAKTIF PAKET (admin_kontrol id_x=1, sama dengan "Tes Global") ── */
+let paketStatus = null;          // { namaPaket: 'aktif'|'nonaktif' }, null = belum/gagal dimuat
+const paketSaving = new Set();   // paket yang sedang disimpan
+let paketSaveQueue = Promise.resolve();  // simpan bergantian agar klik cepat tidak saling menimpa
+
+async function fetchKontrol(base) {
+  const res  = await fetch(`${base}?table=admin_kontrol&id_x=1`, { headers: { 'X-Custom-Auth': AUTH_KEY }, cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.message || 'Gagal membaca admin_kontrol');
+  const raw = data.data && data.data.x_01 ? JSON.parse(data.data.x_01) : {};
+  if (!Array.isArray(raw.paket)) raw.paket = [];
+  return raw;
+}
+
+async function loadPaketStatus() {
+  const server = activeSrvIdx;
+  try {
+    await paketSaveQueue;
+    const raw = await fetchKontrol(API_BASE);
+    if (server !== activeSrvIdx || paketSaving.size) return;
+    paketStatus = Object.fromEntries(raw.paket.map(p => [p.nama, p.status]));
+  } catch (e) {
+    if (server !== activeSrvIdx) return;
+    paketStatus = null;
+    showToast('⚠ Gagal memuat status paket');
+  }
+  renderPaketList();
+}
+
+function statusToggleHTML(nama, i) {
+  const on = !!paketStatus && paketStatus[nama] === 'aktif';
+  const busy = paketSaving.has(nama);
+  const label = !paketStatus ? '—' : (on ? 'Aktif' : 'Nonaktif');
+  return `<button type="button" class="paket-st${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="Status ${escHtml(nama)}"
+    ${!paketStatus || busy ? 'disabled' : ''} onmousedown="event.preventDefault(); event.stopPropagation()"
+    onclick="event.stopPropagation(); ubahStatusPaket(${i})"><i></i>${label}</button>`;
+}
+
+function ubahStatusPaket(i) {
+  const nama = paketFiltered[i];
+  if (nama === undefined || !paketStatus || paketSaving.has(nama)) return;
+  const server = activeSrvIdx, base = API_BASE, insert = API_INSERT;
+  const lama = paketStatus[nama] || 'nonaktif';
+  const baru = lama === 'aktif' ? 'nonaktif' : 'aktif';
+  paketStatus[nama] = baru;      // tampilan langsung berubah
+  paketSaving.add(nama);
+  renderPaketList();
+
+  paketSaveQueue = paketSaveQueue.then(async () => {
+    try {
+      const raw = await fetchKontrol(base);   // data terbaru, hanya status paket ini yang diubah
+      const item = raw.paket.find(p => p.nama === nama);
+      if (item) item.status = baru;
+      else raw.paket.push({ nama, status: baru, waktu_mulai: '', link: '', logout_aktif: false });
+
+      const kirim = async (method, url, body) => {
+        const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY }, body: JSON.stringify(body) });
+        const d = await res.json();
+        if (!res.ok || !d.success) throw new Error(d.message || 'Gagal menyimpan');
+      };
+      const payload = { x_01: JSON.stringify(raw) };
+      try { await kirim('PUT', `${insert}?table=admin_kontrol&id_x=1`, payload); }
+      catch (e) { await kirim('POST', `${insert}?table=admin_kontrol`, { ...payload, id_x: 1 }); }
+      showToast(`${nama}: ${baru}`);
+    } catch (e) {
+      if (server === activeSrvIdx && paketStatus) paketStatus[nama] = lama;
+      showToast(`⚠ Gagal mengubah ${nama}: ${e.message}`);
+    } finally {
+      paketSaving.delete(nama);
+      renderPaketList();
+    }
+  });
+}
+
+/* ── ALAT TES PER PAKET (alat_tes: x_01 = nama paket, x_02 = "apm1|cfit1|...") ── */
+const AT_DASAR = 'apm0 apm1 apm1a apm1b apm2 apm2a apm2b apm14 cfit0 cfit1 cfit2 cfit3 cfit4 epps ist0 ist1 ist2 ist3 ist4_a ist5_a ist6_a ist7 ist8 ist9 papi rmib tkd3 tkd6'.split(' ');
+let at = null;   // { nama, id, asal, items, base, insert }
+const $at = id => document.getElementById(id);
+const atPecah = v => String(v || '').split('|').map(x => x.trim()).filter(Boolean);
+
+async function atAmbil(base) {
+  const res  = await fetch(`${base}?table=alat_tes`, { headers: { 'X-Custom-Auth': AUTH_KEY }, cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.message || 'Gagal membaca alat_tes');
+  return data.data || data.rows || [];
+}
+
+function atSiap(siap) {
+  ['atNew', 'atAddBtn', 'atSave'].forEach(id => $at(id).disabled = !siap);
+}
+
+async function bukaAlatTes(i) {
+  const nama = paketFiltered[i];
+  if (nama === undefined) return;
+  closePaketDD();
+  const sesi = at = { nama, items: [], base: API_BASE, insert: API_INSERT };
+  $at('atTitle').textContent = `Alat tes paket ${nama}`;
+  $at('atList').textContent = '⏳ Memuat...';
+  $at('atMsg').textContent = '';
+  sesi.saran = [];
+  atResetTambah();
+  atSiap(false);
+  $at('atDlg').showModal();
+  try {
+    const rows = await atAmbil(sesi.base);
+    if (at !== sesi) return;
+    const row = rows.find(r => String(r.x_01 ?? '').trim() === nama);
+    if (!row) throw new Error('Paket tidak ditemukan');
+    sesi.id = row.id_x;
+    sesi.asal = String(row.x_02 || '');
+    sesi.items = atPecah(sesi.asal);
+    const saran = new Set([...AT_DASAR, ...rows.flatMap(r => atPecah(r.x_02))]);
+    $at('atSaran').innerHTML = [...saran].map(v => `<option value="${escHtml(v)}">`).join('');
+    sesi.saran = [...saran];
+    atSiap(true);
+    atRender();
+  } catch (e) {
+    if (at !== sesi) return;
+    $at('atList').textContent = '';
+    $at('atMsg').textContent = `⚠ ${e.message}`;
+  }
+}
+
+function atRender() {
+  $at('atList').innerHTML = at.items.map((v, i) => `<div class="at-row">
+      <span>${i + 1}.</span>
+      <input value="${escHtml(v)}" list="atSaran" aria-label="Alat tes ${i + 1}" oninput="at.items[${i}]=this.value">
+      <button type="button" class="at-mini" title="Naikkan" onclick="atGeser(${i},-1)">▲</button>
+      <button type="button" class="at-mini" title="Turunkan" onclick="atGeser(${i},1)">▼</button>
+      <button type="button" class="at-mini" title="Hapus" onclick="at.items.splice(${i},1);atRender()">✕</button>
+    </div>`).join('') || 'Belum ada alat tes.';
+}
+
+function atGeser(i, arah) {
+  const j = i + arah;
+  if (j < 0 || j >= at.items.length) return;
+  [at.items[i], at.items[j]] = [at.items[j], at.items[i]];
+  atRender();
+}
+
+// Saran sesuai kata yang diketik; "Custom" selalu di paling bawah
+function atCari() {
+  if (at.custom) return;
+  const q = $at('atNew').value.trim().toLowerCase();
+  const cocok = at.saran.filter(v => v.toLowerCase().includes(q));
+  $at('atOpsi').innerHTML = cocok.map(v => `<button type="button" data-v="${escHtml(v)}" onclick="atPilihSaran(this.dataset.v)">${escHtml(v)}</button>`).join('')
+    + '<button type="button" class="custom" onclick="atModeCustom()">✏️ Custom (ketik bebas)</button>';
+  $at('atOpsi').hidden = false;
+}
+
+function atPilihSaran(v) {
+  $at('atNew').value = v;
+  $at('atOpsi').hidden = true;
+  $at('atMsg').textContent = '';
+}
+
+function atModeCustom() {
+  at.custom = true;
+  $at('atOpsi').hidden = true;
+  $at('atMsg').textContent = '';
+  $at('atNew').placeholder = 'Ketik bebas nama tes, mis. who:disc';
+  $at('atNew').focus();
+}
+
+function atResetTambah() {
+  at.custom = false;
+  $at('atNew').value = '';
+  $at('atNew').placeholder = 'Cari alat tes, mis. apm1';
+  $at('atOpsi').hidden = true;
+}
+
+// false = ada isian yang belum bisa ditambahkan
+function atTambah() {
+  let v = $at('atNew').value.trim();
+  if (!v) return true;
+  if (!at.custom) {
+    v = at.saran.find(x => x.toLowerCase() === v.toLowerCase());
+    if (!v) { $at('atMsg').textContent = 'Tidak ada di daftar. Pilih dari saran atau pilih Custom.'; atCari(); return false; }
+  }
+  at.items.push(v);
+  atResetTambah();
+  $at('atMsg').textContent = '';
+  atRender();
+  $at('atList').scrollTop = $at('atList').scrollHeight;
+  return true;
+}
+
+async function atSimpan() {
+  const sesi = at;
+  if (!atTambah()) return;   // isian yang belum ditekan "+ Tambah" ikut disimpan
+  const items = sesi.items.map(v => v.trim()).filter(Boolean);
+  if (items.some(v => v.includes('|'))) { $at('atMsg').textContent = 'Nama alat tes tidak boleh memakai tanda |'; return; }
+  if (!items.length && !confirm(`Kosongkan semua alat tes paket ${sesi.nama}?`)) return;
+  atSiap(false);
+  $at('atMsg').textContent = '';
+  try {
+    const row = (await atAmbil(sesi.base)).find(r => String(r.id_x) === String(sesi.id));
+    if (!row || String(row.x_02 || '') !== sesi.asal) throw new Error('Data sudah diubah di tempat lain. Tutup lalu buka lagi.');
+    const res = await fetch(`${sesi.insert}?table=alat_tes&id_x=${encodeURIComponent(sesi.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-Custom-Auth': AUTH_KEY },
+      body: JSON.stringify({ x_02: items.join('|') })
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) throw new Error(d.message || 'Gagal menyimpan');
+    if (at !== sesi) return;
+    $at('atDlg').close();
+    showToast(`Alat tes ${sesi.nama} tersimpan`);
+  } catch (e) {
+    if (at === sesi) $at('atMsg').textContent = `⚠ ${e.message}`;
+  }
+  if (at === sesi) atSiap(true);
+}
+
 async function loadPaketOptions() {
   const prev = getSelectedPaket();
   paketAll = [];
+  paketStatus = null;
+  loadPaketStatus();
   setPaketLabel('', '⏳ Memuat daftar paket...');
   paketStatusMsg = '⏳ Memuat daftar paket...';
   renderPaketList();
@@ -766,11 +1024,13 @@ function renderPaketList() {
     const i = p.toLowerCase().indexOf(q);
     return escHtml(p.slice(0, i)) + '<mark>' + escHtml(p.slice(i, i + q.length)) + '</mark>' + escHtml(p.slice(i + q.length));
   };
+  const posisi = listEl.scrollTop;
   listEl.innerHTML =
     (q ? `<div class="paket-dd-count">${paketFiltered.length} hasil</div>` : '') +
     paketFiltered.map((p, i) =>
-      `<div class="paket-dd-item${p === cur ? ' sel' : ''}${i === paketHl ? ' hl' : ''}" data-i="${i}" onmousedown="event.preventDefault(); pilihPaket(${i})">${hlText(p)}</div>`
+      `<div class="paket-dd-item${p === cur ? ' sel' : ''}${i === paketHl ? ' hl' : ''}" data-i="${i}" onmousedown="event.preventDefault(); pilihPaket(${i})"><span>${hlText(p)}</span>${statusToggleHTML(p, i)}<button type="button" class="paket-cfg" title="Atur alat tes" aria-label="Atur alat tes ${escHtml(p)}" onmousedown="event.preventDefault(); event.stopPropagation()" onclick="event.stopPropagation(); bukaAlatTes(${i})">⚙️</button></div>`
     ).join('');
+  listEl.scrollTop = posisi;
 }
 
 function filterPaketOptions() {
@@ -797,6 +1057,7 @@ function togglePaketDD() {
   const selEl = document.querySelector('#paketList .paket-dd-item.sel');
   if (selEl) selEl.scrollIntoView({ block: 'nearest' });
   setTimeout(() => s.focus(), 0);
+  loadPaketStatus();   // ambil status terbaru setiap dropdown dibuka
 }
 
 function closePaketDD() {
